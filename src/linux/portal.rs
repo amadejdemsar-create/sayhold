@@ -79,7 +79,8 @@ where
     call(interface, method, &body(options)).await?;
     let answer = answers.next().await.ok_or("The portal went away")??;
     let (status, answer): (u32, Answer) = answer.body().deserialize()?;
-    if status == 0 { Ok(answer) } else { Err(format!("{method} was refused").into()) }
+    // GNOME 48 binds the shortcuts and still says that something went wrong.
+    if status == 0 || answer.contains_key("shortcuts") { Ok(answer) } else { Err(format!("{method} was refused").into()) }
 }
 
 async fn session(interface: &str) -> Result<OwnedObjectPath, Fault> {
@@ -89,11 +90,11 @@ async fn session(interface: &str) -> Result<OwnedObjectPath, Fault> {
     Ok(OwnedObjectPath::try_from(String::try_from(path.try_clone()?)?)?)
 }
 
-/// Begins with the keys, then asks for control.
+/// Asks for the keys, and then for control, so the desktop shows one question at a time.
 pub fn watch() {
-    thread::spawn(ask_for_control);
     if let Err(error) = block_on(shortcuts()) {
         settings::log(&format!("No key to hold on this desktop ({error})"));
+        ask_for_control();
     }
 }
 
@@ -102,6 +103,14 @@ static KEY: Mutex<Option<String>> = Mutex::new(None);
 
 pub fn key_name() -> Option<String> {
     KEY.lock().unwrap().clone()
+}
+
+/// GNOME says "Press <Super>z".
+fn readable(name: &str) -> String {
+    let name = name.trim_start_matches("Press ").replace('<', "").replace('>', "+");
+    let (with, key) = name.rsplit_once('+').map_or(("", &name[..]), |(with, key)| (with, key));
+    let key = if key.len() == 1 { key.to_uppercase() } else { key.into() };
+    if with.is_empty() { key } else { format!("{with}+{key}") }
 }
 
 async fn shortcuts() -> Result<(), Fault> {
@@ -118,11 +127,14 @@ async fn shortcuts() -> Result<(), Fault> {
     let rule = MatchRule::builder().msg_type(message::Type::Signal).interface(SHORTCUTS).build()?;
     let mut signals = MessageStream::for_match_rule(rule, bus()?, None).await?;
     let answer = ask(SHORTCUTS, "BindShortcuts", Options::new(), |options| (&session, list, "", options)).await?;
-    if let Some(known) = answer.get("shortcuts") {
-        let known = Vec::<(String, Answer)>::try_from(known.try_clone()?).unwrap_or_default();
-        let hold = known.into_iter().find(|(id, _)| id == "hold").and_then(|(_, mut about)| about.remove("trigger_description"));
-        *KEY.lock().unwrap() = hold.and_then(|name| String::try_from(name).ok()).filter(|name| !name.is_empty());
+    let known = answer.get("shortcuts").ok_or("no shortcuts")?.try_clone()?;
+    let known = Vec::<(String, Answer)>::try_from(known).unwrap_or_default();
+    if known.is_empty() {
+        return Err("none was allowed".into());
     }
+    let hold = known.into_iter().find(|(id, _)| id == "hold").and_then(|(_, mut about)| about.remove("trigger_description"));
+    *KEY.lock().unwrap() = hold.and_then(|name| String::try_from(name).ok()).map(|name| readable(&name));
+    thread::spawn(ask_for_control);
     while let Some(signal) = signals.next().await {
         let (signal, at) = (signal?, Instant::now());
         let header = signal.header();
