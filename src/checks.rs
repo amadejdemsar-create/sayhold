@@ -1,5 +1,5 @@
 //! Checks of the real program, made with `--features checks`. They speak recorded samples and press keys for real, but
-//! none of them sends a message to an agent or changes the settings.
+//! none of them changes the settings, and only `--check-send` sends a message, to the session you name.
 
 use std::{
     cell::{Cell, RefCell},
@@ -38,6 +38,9 @@ pub fn run(name: &str, rest: &[&str]) -> ! {
         ("--check-hands-free", [sample]) => hands_free(Path::new(sample)),
         ("--check-local", [sample]) => local(Path::new(sample)),
         ("--check-paste", _) => paste(),
+        ("--check-send", [thread]) => {
+            assert!(agent::send(thread, "A test of Sayhold. Nothing to do."), "T3 Code did not take the message");
+        }
         ("--paste-target", [file, rest @ ..]) => system::target(PathBuf::from(file), rest.contains(&"blank")),
         ("--pill", _) => pill(),
         _ => {

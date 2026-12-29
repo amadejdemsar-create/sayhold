@@ -14,10 +14,14 @@ Nothing below is part of this repository. Cargo fetches the libraries when you b
 
 ## Rust libraries
 
-`Cargo.lock` lists every one with its version. All are under MIT, Apache 2.0, ISC, BSD 3-Clause, Zlib, Unlicense, Unicode 3.0 or CDLA Permissive 2.0 (the list of root certificates). On Windows, SQLite is built in. It is in the public domain.
+`Cargo.lock` lists every one with its version. All are under MIT, Apache 2.0, ISC, BSD 3-Clause, Zlib, Unlicense, Unicode 3.0 or CDLA Permissive 2.0 (the list of root certificates). On Windows and Linux, SQLite is built in. It is in the public domain.
 
 Whoever passes on a finished program must add the notices of these libraries. `cargo install cargo-about` can collect them.
 
 ## Services
 
 [Soniox](https://soniox.com) is used only with a key of yours and under its terms.
+
+## Linux
+
+Sayhold opens `libpulse-simple` (LGPL 2.1 or later) of your system while it runs, and starts `pactl`, `fc-match`, `wl-copy` and `xdg-open` when they are there. None of them is part of the program.
