@@ -1,24 +1,21 @@
-//! The pill: a see-through window that ignores clicks and never takes focus. It is drawn again only while it moves.
+//! The pill on Windows and Linux: a see-through window that ignores clicks and never takes focus. It is drawn again only
+//! while it moves. Each system brings the window, as `Surface`.
 
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    sync::LazyLock,
     time::Instant,
 };
 
-use windows::{
-    Win32::{Foundation::*, Graphics::Gdi::*, UI::HiDpi::*, UI::WindowsAndMessaging::*},
-    core::BOOL,
-};
-
-use super::{draw::Canvas, make_window};
 use crate::{
+    draw::Canvas,
     hud::{BARS, Levels, Phase},
-    system::after,
+    system::{self, Surface, after},
 };
 
-const WIDTH: f32 = 420.0;
-const HEIGHT: f32 = 64.0;
+pub const WIDTH: f32 = 420.0;
+pub const HEIGHT: f32 = 64.0;
 const PILL: f32 = 36.0;
 const EDGE: f32 = 15.0;
 const GAP: f32 = 9.0;
@@ -35,8 +32,8 @@ struct Inner {
 }
 
 struct Drawn {
-    window: HWND,
-    at: POINT,
+    surface: Surface,
+    at: (i32, i32),
     scale: f32,
     still: bool, // The system setting for less movement.
     phase: Phase,
@@ -61,13 +58,11 @@ impl Pill {
                 *slot = Drawn::new();
             }
             let Some(drawn) = slot.as_mut() else { return };
-            (drawn.at, drawn.scale) = place();
-            drawn.still = !movement();
+            (drawn.at, drawn.scale) = drawn.surface.place();
+            drawn.still = !system::movement();
             (drawn.levels, drawn.shown, drawn.wanted, drawn.last) = ([0.0; BARS], [0.0; BARS], 1.0, Instant::now());
             drawn.fill(phase);
             drawn.paint();
-            // SAFETY: our own window.
-            let _ = unsafe { ShowWindow(drawn.window, SW_SHOWNOACTIVATE) };
         }
         self.run();
     }
@@ -90,8 +85,7 @@ impl Pill {
     pub fn gone(&self) {
         if let Some(drawn) = self.0.drawn.borrow_mut().as_mut() {
             drawn.seen = 0.0;
-            // SAFETY: our own window.
-            let _ = unsafe { ShowWindow(drawn.window, SW_HIDE) };
+            drawn.surface.hide();
         }
     }
 
@@ -116,36 +110,11 @@ fn frame(pill: Rc<Inner>) {
     });
 }
 
-/// Bottom middle of the screen with the pointer, and how sharp that screen is.
-fn place() -> (POINT, f32) {
-    // SAFETY: every output has the kind and size the call asks for.
-    unsafe {
-        let mut mouse = POINT::default();
-        let _ = GetCursorPos(&mut mouse);
-        let screen = MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST);
-        let mut about = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(screen, &mut about);
-        let (mut dpi, mut same) = (96, 96);
-        let _ = GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
-        let (area, scale) = (about.rcWork, dpi as f32 / 96.0);
-        let x = area.left + (area.right - area.left - (WIDTH * scale) as i32) / 2;
-        (POINT { x, y: area.bottom - ((HEIGHT + 8.0) * scale) as i32 }, scale)
-    }
-}
-
-fn movement() -> bool {
-    let mut on = BOOL(1);
-    // SAFETY: this setting is a BOOL.
-    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), Default::default()) };
-    on.as_bool()
-}
-
 impl Drawn {
     fn new() -> Option<Self> {
-        let how = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
         Some(Self {
-            window: make_window("", how, WS_POPUP)?,
-            at: POINT::default(),
+            surface: Surface::new()?,
+            at: (0, 0),
             scale: 1.0,
             still: false,
             phase: Phase::Hidden,
@@ -229,39 +198,10 @@ impl Drawn {
             }
             _ => {}
         }
-        let Some(bitmap) = canvas.bitmap() else { return };
         let ease = 1.0 - (1.0 - self.seen) * (1.0 - self.seen);
         let low = if self.still { 0 } else { ((1.0 - ease) * 8.0 * self.scale) as i32 };
-        let at = POINT { x: self.at.x, y: self.at.y + low };
-        let size = SIZE { cx: canvas.width as i32, cy: canvas.height as i32 };
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            SourceConstantAlpha: (ease * 255.0) as u8,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-            ..Default::default()
-        };
-        // SAFETY: the bitmap is selected only during the call, and both are released right after it.
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            let old = SelectObject(dc, bitmap.into());
-            let none = Some(&raw const NOWHERE);
-            let _ = UpdateLayeredWindow(
-                self.window,
-                None,
-                Some(&at),
-                Some(&size),
-                Some(dc),
-                none,
-                COLORREF(0),
-                Some(&blend),
-                ULW_ALPHA,
-            );
-            SelectObject(dc, old);
-            let _ = DeleteDC(dc);
-            let _ = DeleteObject(bitmap.into());
-        }
+        self.surface.show(&canvas, (self.at.0, self.at.1 + low), ease);
     }
 }
 
-static NOWHERE: POINT = POINT { x: 0, y: 0 };
-static BEGAN: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+static BEGAN: LazyLock<Instant> = LazyLock::new(Instant::now);

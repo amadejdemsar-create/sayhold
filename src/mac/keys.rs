@@ -11,13 +11,17 @@ use block2::RcBlock;
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventType};
 use objc2_foundation::NSProcessInfo;
 
+use super::may_paste;
 use crate::{
     app::{App, app},
     keys::{Chord, FN, Key, Keys, LEFT_ALT, LEFT_CTRL, LEFT_META, LEFT_SHIFT, RIGHT_ALT, RIGHT_CTRL, RIGHT_META, RIGHT_SHIFT},
 };
 
 /// Starts telling the app about keys. macOS allows it only with Accessibility.
-pub fn watch_keys() -> bool {
+pub fn watch_keys(prompt: bool) -> bool {
+    if !may_paste(prompt) {
+        return false;
+    }
     let block = RcBlock::new(|event: NonNull<NSEvent>| {
         if let Some(app) = app() {
             // SAFETY: AppKit keeps the event alive during the call.

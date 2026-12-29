@@ -37,7 +37,7 @@ pub fn since_last_key() -> Duration {
     Duration::from_millis(u64::from(unsafe { GetTickCount() }.wrapping_sub(LAST.load(Relaxed))))
 }
 
-pub fn watch_keys() -> bool {
+pub fn watch_keys(_: bool) -> bool {
     let (done, ready) = std::sync::mpsc::channel();
     thread::spawn(move || {
         // SAFETY: the hook is a plain function, and Windows calls it on this thread while the loop below runs.

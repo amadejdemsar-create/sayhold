@@ -1,11 +1,12 @@
-//! A few smooth shapes and one line of text, for the pill and the symbol beside the clock.
+//! A few smooth shapes and one line of text, for the pill and the symbol beside the clock on Windows and Linux. macOS
+//! has layers and symbols of its own.
 
-use windows::{
-    Win32::{Foundation::*, Graphics::Gdi::*},
-    core::w,
+use crate::{
+    app::Sign,
+    system::{line_of_text, width_of_text},
 };
 
-/// Premultiplied blue, green, red, alpha, as Windows wants it.
+/// Premultiplied blue, green, red, alpha, as both systems want it.
 #[derive(Clone)]
 pub struct Canvas {
     pub width: usize,
@@ -135,116 +136,33 @@ impl Canvas {
         }
     }
 
+    /// The symbol beside the clock, on a canvas of 16 by 16.
+    pub fn sign(&mut self, sign: Sign, color: Color, other: Color) {
+        match sign {
+            Sign::Ready => self.microphone(1.0, 1.0, color, false),
+            Sign::Hearing => self.microphone(1.0, 1.0, color, true),
+            Sign::Speaking => self.speaker(1.0, 1.0, color),
+            Sign::Problem => self.warning(1.0, 1.0, color, other),
+        }
+    }
+
     /// White text, its left edge at x and its middle at y.
     pub fn text(&mut self, text: &str, x: f32, middle: f32, opacity: f32) {
-        let words: Vec<u16> = text.encode_utf16().collect();
-        let line = Text::new(self.scale);
-        let size = line.size(&words);
-        let Some((bitmap, bits)) = picture(size.cx, size.cy) else { return };
-        // SAFETY: the bitmap is selected while text goes onto it, and has cx * cy pixels of four bytes.
-        unsafe {
-            let old = SelectObject(line.dc, bitmap.into());
-            let _ = TextOutW(line.dc, 0, 0, &words);
-            let _ = GdiFlush();
-            let (left, top) = ((x * self.scale) as usize, (middle * self.scale - size.cy as f32 / 2.0).max(0.0) as usize);
-            for row in 0..size.cy as usize {
-                for column in 0..size.cx as usize {
-                    let cover = f32::from(*bits.add((row * size.cx as usize + column) * 4 + 1)) / 255.0;
-                    let (row, column) = (top + row, left + column);
-                    if cover > 0.0 && row < self.height && column < self.width {
-                        self.blend(row * self.width + column, [1.0, 1.0, 1.0, opacity], cover);
-                    }
-                }
+        let (width, height, covers) = line_of_text(text, self.scale);
+        let (left, top) = ((x * self.scale) as usize, (middle * self.scale - height as f32 / 2.0).max(0.0) as usize);
+        for (at, cover) in covers.iter().enumerate().filter(|(_, cover)| **cover > 0) {
+            let (row, column) = (top + at / width, left + at % width);
+            if row < self.height && column < self.width {
+                self.blend(row * self.width + column, [1.0, 1.0, 1.0, opacity], f32::from(*cover) / 255.0);
             }
-            SelectObject(line.dc, old);
-            let _ = DeleteObject(bitmap.into());
         }
     }
 
     pub fn text_width(text: &str, scale: f32) -> f32 {
-        let words: Vec<u16> = text.encode_utf16().collect();
-        Text::new(scale).size(&words).cx as f32 / scale
+        width_of_text(text, scale) as f32 / scale
     }
 
-    /// A copy that Windows can show.
-    pub fn bitmap(&self) -> Option<HBITMAP> {
-        let (bitmap, bits) = picture(self.width as i32, self.height as i32)?;
-        for (at, pixel) in self.pixels.iter().enumerate() {
-            let bytes = pixel.map(|value| (value * 255.0 + 0.5) as u8);
-            // SAFETY: the picture has as many pixels as this canvas.
-            unsafe { bits.add(at * 4).cast::<[u8; 4]>().write(bytes) };
-        }
-        Some(bitmap)
-    }
-}
-
-/// An empty picture of 32 bits per pixel, first row on top, and its memory.
-fn picture(width: i32, height: i32) -> Option<(HBITMAP, *mut u8)> {
-    let header = BITMAPINFOHEADER {
-        biSize: size_of::<BITMAPINFOHEADER>() as u32,
-        biWidth: width,
-        biHeight: -height,
-        biPlanes: 1,
-        biBitCount: 32,
-        ..Default::default()
-    };
-    let (info, mut bits) = (BITMAPINFO { bmiHeader: header, ..Default::default() }, std::ptr::null_mut());
-    // SAFETY: the header describes a plain picture, and the memory belongs to the bitmap.
-    let bitmap = unsafe { CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0) }.ok()?;
-    (!bits.is_null()).then_some((bitmap, bits.cast()))
-}
-
-/// The font of the pill, ready to write with.
-struct Text {
-    dc: HDC,
-    font: HFONT,
-    old: HGDIOBJ,
-}
-
-impl Text {
-    fn new(scale: f32) -> Self {
-        // SAFETY: everything made here is released in Drop.
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            let (normal, smooth) = (DEFAULT_CHARSET, ANTIALIASED_QUALITY);
-            let font = CreateFontW(
-                -(13.0 * scale).round() as i32,
-                0,
-                0,
-                0,
-                600,
-                0,
-                0,
-                0,
-                normal,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                smooth,
-                0,
-                w!("Segoe UI"),
-            );
-            let old = SelectObject(dc, font.into());
-            SetTextColor(dc, COLORREF(0xFF_FFFF));
-            SetBkMode(dc, TRANSPARENT);
-            Self { dc, font, old }
-        }
-    }
-
-    fn size(&self, words: &[u16]) -> SIZE {
-        let mut size = SIZE::default();
-        // SAFETY: the output is a size.
-        let _ = unsafe { GetTextExtentPoint32W(self.dc, words, &mut size) };
-        SIZE { cx: size.cx.max(1), cy: size.cy.max(1) }
-    }
-}
-
-impl Drop for Text {
-    fn drop(&mut self) {
-        // SAFETY: made in `new`, released once.
-        unsafe {
-            SelectObject(self.dc, self.old);
-            let _ = DeleteObject(self.font.into());
-            let _ = DeleteDC(self.dc);
-        }
+    pub fn bytes(&self) -> Vec<u8> {
+        self.pixels.iter().flat_map(|pixel| pixel.map(|value| (value * 255.0 + 0.5) as u8)).collect()
     }
 }

@@ -175,10 +175,10 @@ impl Ear {
                 }
             };
             let _ = opened.send(Ok(()));
-            if started.recv().is_ok() {
-                if let Err(error) = hear(&client, &signal, &end, &line) {
-                    log(&format!("The microphone stopped ({error})"));
-                }
+            if started.recv().is_ok()
+                && let Err(error) = hear(&client, &signal, &end, &line)
+            {
+                log(&format!("The microphone stopped ({error})"));
             }
             end.store(true, Relaxed); // Also when the device is gone.
         });

@@ -7,12 +7,16 @@ mod audio;
 #[cfg(feature = "checks")]
 mod checks;
 mod download;
+#[cfg(not(target_os = "macos"))]
+mod draw;
 mod hud;
 mod keys;
 mod listen;
 mod local;
 mod menu;
 mod paste;
+#[cfg(not(target_os = "macos"))]
+mod pill;
 mod recording;
 mod session;
 mod settings;
@@ -23,10 +27,11 @@ mod text;
 /// Everything that depends on the system. A new one needs a folder with the same names in it as `mac`.
 #[cfg_attr(target_os = "macos", path = "mac/mod.rs")]
 #[cfg_attr(windows, path = "windows/mod.rs")]
-#[cfg(any(target_os = "macos", windows))]
+#[cfg_attr(target_os = "linux", path = "linux/mod.rs")]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod system;
-#[cfg(not(any(target_os = "macos", windows)))]
-compile_error!("Not on this system yet. src/mac shows what src/linux would need.");
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+compile_error!("Not on this system yet. src/mac shows what a new folder needs.");
 
 fn main() {
     // The other provider needs a second C toolchain. Soniox speaks both.

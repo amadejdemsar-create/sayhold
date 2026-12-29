@@ -93,6 +93,38 @@ const LIBRARIES: [Part; 2] = [
     },
 ];
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const LIBRARIES: [Part; 2] = [
+    Part {
+        url: "https://registry.npmjs.org/@transcribe-cpp/linux-x64-cpu-vulkan/-/linux-x64-cpu-vulkan-0.4.1.tgz",
+        sha256: "e5dee52f77dbc4db1388a7e73f2fcdf928dd9a5cdd4b0ca8dc031777209fdb83",
+        bytes: 22_822_363,
+        name: "transcribe",
+    },
+    Part {
+        url: "https://github.com/pingdotgg/audio.cpp/releases/download/t3-2026.11.30/audio-t3-2026.11.30-lib-linux-x64-vulkan.tar.gz",
+        sha256: "9d692b5b190dc7da6cb7fbc01bbe9dea1c874e288751a91d392aebb11e3d109a",
+        bytes: 49_079_881,
+        name: "libs",
+    },
+];
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+const LIBRARIES: [Part; 2] = [
+    Part {
+        url: "https://registry.npmjs.org/@transcribe-cpp/linux-arm64-cpu-vulkan/-/linux-arm64-cpu-vulkan-0.4.1.tgz",
+        sha256: "7f42c29785b46e67858c8311ac04222afeb5e4caee9ba176b376c4eab924b52e",
+        bytes: 18_407_630,
+        name: "transcribe",
+    },
+    Part {
+        url: "https://github.com/pingdotgg/audio.cpp/releases/download/t3-2026.11.30/audio-t3-2026.11.30-lib-linux-arm64-vulkan.tar.gz",
+        sha256: "0abd626817ef0bfed1496f27d0544053427e9168dc531d1d6a6813112fafa12c",
+        bytes: 42_474_999,
+        name: "libs",
+    },
+];
+
 pub fn folder() -> PathBuf {
     settings::folder().join("speech")
 }
@@ -190,7 +222,7 @@ fn unpack(archive: &Path, place: &Path) -> Result<(), Fault> {
     let program = if cfg!(windows) {
         PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32\\tar.exe")
     } else {
-        "/usr/bin/tar".into()
+        "tar".into()
     };
     let mut tar = Command::new(program);
     crate::system::no_window(&mut tar);

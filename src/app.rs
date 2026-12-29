@@ -20,7 +20,7 @@ use crate::{
     settings::{self, NAME, log},
     soniox,
     speak::Speech,
-    system::{self, PASTE, Tray, Window, after, ask_for_microphone, every, may_listen, may_paste, on_main},
+    system::{self, PASTE, Tray, Window, after, ask_for_microphone, every, may_listen, on_main},
     text,
 };
 
@@ -528,9 +528,15 @@ impl App {
 
     /// macOS shows the keys only after a yes in System Settings, so tick() retries until then.
     fn watch_keys(&self, prompt: bool) {
-        if !self.watching.get() && may_paste(prompt) {
-            self.watching.set(system::watch_keys());
+        if !self.watching.get() {
+            self.watching.set(system::watch_keys(prompt));
         }
+    }
+
+    /// The key to hold, from a system that watches it itself.
+    #[cfg(target_os = "linux")]
+    pub fn held(&self, down: bool, at: Instant) {
+        self.act(Some(if down { Action::Press } else { Action::Release }), at);
     }
 
     /// Which modifier keys are down now.

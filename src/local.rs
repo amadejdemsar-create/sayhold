@@ -3,6 +3,7 @@
 //! so their memory is free again afterwards and a fault in them cannot take the app down.
 
 use std::{
+    env::consts::{DLL_PREFIX, DLL_SUFFIX},
     ffi::{CStr, CString, c_char, c_int, c_void},
     io::{Read, Write},
     path::PathBuf,
@@ -26,11 +27,13 @@ type Fault = Box<dyn std::error::Error>;
 /// Said when nothing on this computer can recognise speech.
 pub const MISSING: &str = "Add a Soniox key or get local speech";
 
-const TRANSCRIBE: &str = if cfg!(windows) { "transcribe.dll" } else { "libtranscribe.dylib" };
-const AUDIO: &str = if cfg!(windows) { "audiocpp.dll" } else { "libaudiocpp.dylib" };
+/// What a library is called here: libname.dylib, libname.so or name.dll.
+fn library_file(name: &str) -> String {
+    format!("{DLL_PREFIX}{name}{DLL_SUFFIX}")
+}
 
 pub fn ready() -> bool {
-    download::folder().join("transcribe").join(TRANSCRIBE).exists() && download::model(WHISPER).is_some()
+    download::folder().join("transcribe").join(library_file("transcribe")).exists() && download::model(WHISPER).is_some()
 }
 
 /// The name of the engine when it had to take over.
@@ -95,7 +98,7 @@ struct VadResult {
 
 const CPU: c_int = 1;
 /// What does the heavy work, first choice first: its number in transcribe.cpp and its name in audio.cpp.
-const DEVICES: &[(c_int, &CStr)] = if cfg!(windows) {
+const DEVICES: &[(c_int, &CStr)] = if cfg!(not(target_os = "macos")) {
     &[(3, c"vulkan"), (CPU, c"cpu")]
 } else if cfg!(target_arch = "aarch64") {
     &[(2, c"metal")]
@@ -110,12 +113,13 @@ struct Transcribe {
 }
 
 impl Transcribe {
-    /// `allowed` is the one kind of device to set up: starting Metal costs time and memory the detector never needs.
-    fn open(allowed: c_int) -> Result<Self, Fault> {
+    /// `allowed` are the kinds of devices to set up, once for the whole process: starting a graphics card costs time and
+    /// memory the detector never needs.
+    fn open(allowed: &[c_int]) -> Result<Self, Fault> {
         let folder = download::folder().join("transcribe");
         // SAFETY: the library is the one that was downloaded, and the types here follow its 0.4.1 header.
         unsafe {
-            let this = Self { library: library(folder.join(TRANSCRIBE))? };
+            let this = Self { library: library(folder.join(library_file("transcribe")))? };
             let version: Symbol<extern "C" fn() -> *const c_char> = this.get("transcribe_version")?;
             if CStr::from_ptr(version()).to_bytes().split(|b| *b == b'-').next() != Some(b"0.4.1") {
                 return Err("Another version of transcribe.cpp".into());
@@ -125,7 +129,7 @@ impl Transcribe {
             let mut params = BackendParams { size: 0, folder: null(), allowed: 0 };
             this.get::<extern "C" fn(*mut BackendParams)>("transcribe_backend_init_params_init")?(&mut params);
             params.folder = folder.as_ptr();
-            params.allowed = 1 << (allowed - 1);
+            params.allowed = allowed.iter().fold(0, |all, device| all | 1 << (device - 1));
             this.check(this.get::<extern "C" fn(*const BackendParams) -> c_int>("transcribe_init_backends_ex")?(&params))?;
             Ok(this)
         }
@@ -174,7 +178,7 @@ impl Vad {
     pub const FRAME: usize = 512;
 
     pub fn load() -> Result<Self, Fault> {
-        let library = Transcribe::open(CPU)?;
+        let library = Transcribe::open(&[CPU])?;
         let model = library.load(VAD, CPU)?;
         let mut session = null_mut();
         // SAFETY: the model stays loaded as long as the session, see Drop.
@@ -220,7 +224,7 @@ impl Drop for Vad {
 }
 
 fn whisper(pcm: &[f32], device: c_int) -> Result<String, Fault> {
-    let library = Transcribe::open(device)?;
+    let library = Transcribe::open(&DEVICES.iter().map(|(device, _)| *device).collect::<Vec<_>>())?;
     let model = library.load(WHISPER, device)?;
     // SAFETY: the samples and params outlive the run, and the text is copied before anything is freed.
     unsafe {
@@ -283,7 +287,7 @@ fn supertonic(
     // SAFETY: the types follow the binding that shipped with this library, version 0 of its interface. Every
     // pointer passed in outlives its call, and samples are copied before their result is freed.
     unsafe {
-        let audio = Audio(library(download::folder().join("libs").join(AUDIO))?);
+        let audio = Audio(library(download::folder().join("libs").join(library_file("audiocpp")))?);
         if audio.get::<extern "C" fn() -> u32>("audiocpp_abi_version")?() >> 16 != 0 {
             return Err("Another version of audio.cpp".into());
         }

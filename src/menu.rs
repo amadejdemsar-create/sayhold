@@ -75,6 +75,8 @@ impl App {
         let session = settings::get("session");
         let threads = agent::threads();
         let hold = settings::get("hold");
+        let desktop = system::key_from_desktop();
+        let key = desktop.clone().unwrap_or_else(|| pretty(&hold));
         let mut rows = vec![Row::Label(self.status()), Row::Line];
         let get_local = item(format!("Get local speech ({} MB)", download::left()), Do::GetLocal).enabled(!self.downloading());
         let ready = local::ready() || soniox::has_key();
@@ -82,10 +84,7 @@ impl App {
             rows.extend([item("Add a Soniox key…", Do::OpenSettings).row(), get_local.clone().row(), Row::Line]);
         }
         rows.extend([
-            item(format!("Dictate (or hold {})", pretty(&hold)), Do::Dictate)
-                .letter('D')
-                .marked(self.dictation().is_some())
-                .row(),
+            item(format!("Dictate (or hold {key})"), Do::Dictate).letter('D').marked(self.dictation().is_some()).row(),
             item("Copy last dictation", Do::CopyLast).enabled(!self.last_dictation.borrow().is_empty()).row(),
             Row::More("Recent dictations".into(), self.recent()),
             Row::Line,
@@ -103,8 +102,10 @@ impl App {
             rows.push(item("Stop speaking", Do::Stop).letter('S').enabled(self.speech.borrow().is_some()).row());
             rows.push(Row::Line);
         }
-        let keys = system::HOLD_KEYS.iter().map(|key| item(pretty(key), Do::Hold(key)).marked(*key == hold).row());
-        rows.push(Row::More("Key to hold".into(), keys.collect()));
+        if desktop.is_none() {
+            let keys = system::HOLD_KEYS.iter().map(|key| item(pretty(key), Do::Hold(key)).marked(*key == hold).row());
+            rows.push(Row::More("Key to hold".into(), keys.collect()));
+        }
         rows.push(item("Use the microphone of a wireless headset", Do::Wireless).marked(wireless()).row());
         if ready && download::left() > 0 {
             rows.push(get_local.row());

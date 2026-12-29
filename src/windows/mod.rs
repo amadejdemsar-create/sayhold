@@ -3,10 +3,10 @@
 mod audio;
 #[cfg(feature = "checks")]
 mod checks;
-mod draw;
-mod hud;
+mod gdi;
 mod keys;
 mod paste;
+mod surface;
 
 use std::{
     cell::{Cell, RefCell},
@@ -37,14 +37,17 @@ use windows::{
 
 pub use self::{
     audio::{Device, Ear, Player, Talk},
-    hud::Pill,
+    gdi::{line_of_text, width_of_text},
     keys::{install_shortcuts, press_paste, watch_keys},
     paste::{Offer, Window, copy, touched},
+    surface::{Surface, movement},
 };
 #[cfg(feature = "checks")]
 pub use self::{checks::*, paste::copied_text};
+pub use crate::pill::Pill;
 use crate::{
     app::{Sign, app},
+    draw,
     keys::pretty,
     menu::{Do, Row},
     settings::{self, NAME},
@@ -121,6 +124,11 @@ pub fn run(launch: fn()) {
             DispatchMessageW(&message);
         }
     }
+}
+
+/// Only Wayland lets the desktop choose the key.
+pub fn key_from_desktop() -> Option<String> {
+    None
 }
 
 pub fn quit() {
@@ -289,13 +297,8 @@ fn picture(sign: Sign) -> HICON {
     unsafe {
         let size = GetSystemMetrics(SM_CXSMICON).max(16);
         let mut canvas = draw::Canvas::new(16.0, 16.0, size as f32 / 16.0);
-        match sign {
-            Sign::Ready => canvas.microphone(1.0, 1.0, color, false),
-            Sign::Hearing => canvas.microphone(1.0, 1.0, color, true),
-            Sign::Speaking => canvas.speaker(1.0, 1.0, color),
-            Sign::Problem => canvas.warning(1.0, 1.0, color, other),
-        }
-        let Some(colors) = canvas.bitmap() else { return HICON::default() };
+        canvas.sign(sign, color, other);
+        let Some(colors) = gdi::bitmap(&canvas) else { return HICON::default() };
         let empty = vec![0u8; (size as usize).div_ceil(16) * 2 * size as usize];
         let mask = CreateBitmap(size, size, 1, 1, Some(empty.as_ptr().cast()));
         let about = ICONINFO { fIcon: true.into(), hbmMask: mask, hbmColor: colors, ..Default::default() };

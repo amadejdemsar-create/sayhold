@@ -46,6 +46,9 @@ pub fn run(name: &str, rest: &[&str]) -> ! {
         }
     }
     println!("Passed");
+    #[cfg(target_os = "linux")]
+    system::leave();
+    #[cfg(not(target_os = "linux"))]
     exit(0)
 }
 
@@ -437,10 +440,14 @@ fn paste() {
     desk.expect(desk.said("Pasted") && desk.text("b") == "Third one. ", "You went to another field: the text went there");
     let c = desk.window("c", &["blank"]);
     desk.say("Fourth one. ", &a, true);
-    desk.expect(
-        desk.said("Pasted") && desk.text("a").ends_with("Fourth one. "),
-        "You only looked at something else: the text went where you started",
-    );
+    if cfg!(target_os = "linux") {
+        // Nobody can say beforehand whether a window has a text field there.
+        let good = desk.said("Not pasted") && plain() == "Fourth one. ";
+        desk.expect(good, "You only looked at something else: said so and kept the text");
+    } else {
+        let good = desk.said("Pasted") && desk.text("a").ends_with("Fourth one. ");
+        desk.expect(good, "You only looked at something else: the text went where you started");
+    }
     desk.say("Fifth one. ", &c, false);
     desk.expect(desk.said("Not pasted") && plain() == "Fifth one. ", "No text field: said so and kept the text");
     desk.finish(None);

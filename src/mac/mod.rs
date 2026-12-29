@@ -236,6 +236,11 @@ pub fn run(launch: fn()) {
     app.run();
 }
 
+/// Only Wayland lets the desktop choose the key.
+pub fn key_from_desktop() -> Option<String> {
+    None
+}
+
 pub fn quit() {
     NSApplication::sharedApplication(main_thread()).terminate(None);
 }
