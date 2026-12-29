@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use crate::{
     agent,
     app::{App, wireless},
-    download, local, recording,
+    download,
+    keys::pretty,
+    local, recording,
     settings::{self, NAME},
     system,
 };
@@ -75,7 +77,10 @@ impl App {
         let mut rows = vec![
             Row::Label(self.status()),
             Row::Line,
-            item(format!("Dictate (or hold {hold})"), Do::Dictate).letter('D').marked(self.dictation().is_some()).row(),
+            item(format!("Dictate (or hold {})", pretty(&hold)), Do::Dictate)
+                .letter('D')
+                .marked(self.dictation().is_some())
+                .row(),
             item("Copy last dictation", Do::CopyLast).enabled(!self.last_dictation.borrow().is_empty()).row(),
             Row::More("Recent dictations".into(), self.recent()),
             Row::Line,
@@ -95,7 +100,7 @@ impl App {
             rows.push(item("Stop speaking", Do::Stop).letter('S').enabled(self.speech.borrow().is_some()).row());
         }
         rows.push(Row::Line);
-        let keys = system::HOLD_KEYS.iter().map(|key| item(*key, Do::Hold(key)).marked(*key == hold).row());
+        let keys = system::HOLD_KEYS.iter().map(|key| item(pretty(key), Do::Hold(key)).marked(*key == hold).row());
         rows.push(Row::More("Hold to dictate".into(), keys.collect()));
         rows.push(item("Listen through a wireless headset", Do::Wireless).marked(wireless()).row());
         if !local::ready() || download::left() > 0 {

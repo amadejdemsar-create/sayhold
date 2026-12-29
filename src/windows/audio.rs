@@ -25,7 +25,10 @@ use windows::{
     core::{HSTRING, Interface, Result},
 };
 
-use crate::audio::{FIRST, Line, Outcome, PIECE, Sink};
+use crate::{
+    audio::{FIRST, Line, Outcome, PIECE, Sink},
+    settings::log,
+};
 
 fn devices() -> Result<IMMDeviceEnumerator> {
     // SAFETY: COM runs on every thread that calls this.
@@ -129,9 +132,8 @@ fn open(device: &IMMDevice, rate: u32, talk: bool, ready: &Signal) -> Result<IAu
             };
             client.SetClientProperties(&how)?;
         }
-        let flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK
-            | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
-            | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        let flags =
+            AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
         client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, &format(rate), None)?;
         client.SetEventHandle(ready.0)?;
         client.cast()
@@ -174,7 +176,9 @@ impl Ear {
             };
             let _ = opened.send(Ok(()));
             if started.recv().is_ok() {
-                let _ = hear(&client, &signal, &end, &line);
+                if let Err(error) = hear(&client, &signal, &end, &line) {
+                    log(&format!("The microphone stopped ({error})"));
+                }
             }
             end.store(true, Relaxed); // Also when the device is gone.
         });

@@ -11,7 +11,10 @@ use windows::{
     core::{Interface, PCWSTR, PWSTR, w},
 };
 
-use super::{keys::{press, since_last_key}, window};
+use super::{
+    keys::{press, since_last_key},
+    window,
+};
 
 #[derive(Clone, PartialEq)]
 pub struct Window(HWND);
@@ -41,7 +44,15 @@ impl Window {
 
     /// T3 Code puts every paste into its message box. Elsewhere a text field has to be focused.
     pub fn takes_text(&self) -> bool {
-        self.program().is_some_and(|name| name.starts_with("t3 code")) || field_has_focus().unwrap_or(false)
+        self.program().is_some_and(|name| name.starts_with("t3 code")) || self.has_caret() || field_has_focus().unwrap_or(false)
+    }
+
+    /// Classic fields show their cursor to everybody. Browsers and the like only answer the question after this one.
+    fn has_caret(&self) -> bool {
+        let mut about = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        // SAFETY: the output has the size it says.
+        let known = unsafe { GetGUIThreadInfo(GetWindowThreadProcessId(self.0, None), &mut about) };
+        known.is_ok() && !about.hwndCaret.is_invalid()
     }
 
     fn program(&self) -> Option<String> {

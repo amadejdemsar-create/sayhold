@@ -144,7 +144,7 @@ impl Drawn {
     fn new() -> Option<Self> {
         let how = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
         Some(Self {
-            window: make_window(how, WS_POPUP)?,
+            window: make_window("", how, WS_POPUP)?,
             at: POINT::default(),
             scale: 1.0,
             still: false,

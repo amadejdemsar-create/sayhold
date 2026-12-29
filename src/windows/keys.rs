@@ -6,14 +6,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use windows::Win32::{Foundation::*, System::SystemInformation::GetTickCount, UI::Input::KeyboardAndMouse::*, UI::WindowsAndMessaging::*};
+use windows::Win32::{
+    Foundation::*, System::SystemInformation::GetTickCount, UI::Input::KeyboardAndMouse::*, UI::WindowsAndMessaging::*,
+};
 
 use super::{on_main, window};
 use crate::{
     app::app,
-    keys::{
-        Chord, Key, Keys, LEFT_ALT, LEFT_CTRL, LEFT_META, LEFT_SHIFT, RIGHT_ALT, RIGHT_CTRL, RIGHT_META, RIGHT_SHIFT,
-    },
+    keys::{Chord, Key, Keys, LEFT_ALT, LEFT_CTRL, LEFT_META, LEFT_SHIFT, RIGHT_ALT, RIGHT_CTRL, RIGHT_META, RIGHT_SHIFT},
 };
 
 const MODIFIERS: [(VIRTUAL_KEY, Keys); 8] = [

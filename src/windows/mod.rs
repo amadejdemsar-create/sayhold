@@ -35,16 +35,17 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
-#[cfg(feature = "checks")]
-pub use self::{checks::*, paste::copied_text};
 pub use self::{
     audio::{Device, Ear, Player, Talk},
     hud::Pill,
     keys::{install_shortcuts, press_paste, watch_keys},
     paste::{Offer, Window, copy, touched},
 };
+#[cfg(feature = "checks")]
+pub use self::{checks::*, paste::copied_text};
 use crate::{
     app::{Sign, app},
+    keys::pretty,
     menu::{Do, Row},
     settings::{self, NAME},
 };
@@ -67,11 +68,12 @@ fn window() -> Option<HWND> {
     Some(HWND(WINDOW.load(Relaxed) as _))
 }
 
-fn make_window(more: WINDOW_EX_STYLE, style: WINDOW_STYLE) -> Option<HWND> {
+fn make_window(title: &str, more: WINDOW_EX_STYLE, style: WINDOW_STYLE) -> Option<HWND> {
     // SAFETY: the class is registered before the first window.
     unsafe {
         let program = GetModuleHandleW(None).ok()?.into();
-        CreateWindowExW(more, &HSTRING::from(NAME), &HSTRING::from(NAME), style, 0, 0, 0, 0, None, None, Some(program), None).ok()
+        CreateWindowExW(more, &HSTRING::from(NAME), &HSTRING::from(title), style, 0, 0, 0, 0, None, None, Some(program), None)
+            .ok()
     }
 }
 
@@ -91,7 +93,7 @@ fn begin() {
         };
         RegisterClassW(&class);
     }
-    let window = make_window(WS_EX_TOOLWINDOW, WS_POPUP).expect("a window");
+    let window = make_window(NAME, WS_EX_TOOLWINDOW, WS_POPUP).expect("a window");
     WINDOW.store(window.0 as isize, Relaxed);
 }
 
@@ -102,7 +104,7 @@ pub fn run(launch: fn()) {
     unsafe {
         let _only = CreateMutexW(None, true, &name);
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(first) = FindWindowW(&HSTRING::from(NAME), None) {
+            if let Ok(first) = FindWindowW(&HSTRING::from(NAME), &HSTRING::from(NAME)) {
                 let _ = PostMessageW(Some(first), AGAIN, WPARAM(0), LPARAM(0));
             }
             return;
@@ -341,7 +343,7 @@ fn show_menu() {
     // SAFETY: the menu lives until it is closed. Without the foreground it would not close on a click elsewhere.
     let chosen = unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
-        fill(menu, app.menu(), &mut choices, &settings::get("shortcuts"));
+        fill(menu, app.menu(), &mut choices, &pretty(&settings::get("shortcuts")));
         let mut at = POINT::default();
         let _ = GetCursorPos(&mut at);
         let _ = SetForegroundWindow(window().unwrap());

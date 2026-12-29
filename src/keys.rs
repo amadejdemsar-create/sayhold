@@ -64,6 +64,13 @@ impl Chord {
     }
 }
 
+/// "right-option" as people read it: Right Option.
+pub fn pretty(keys: &str) -> String {
+    let word = |word: &str| word.chars().take(1).flat_map(char::to_uppercase).chain(word.chars().skip(1)).collect::<String>();
+    let key = |key: &str| key.trim().split('-').map(word).collect::<Vec<_>>().join(" ");
+    keys.split('+').map(key).collect::<Vec<_>>().join("+")
+}
+
 /// Another key right after it makes an ordinary shortcut. Later you are speaking, and only letting go or Escape ends
 /// that. Return never does, because a stray one would throw a long dictation away.
 #[derive(Default)]
@@ -139,6 +146,7 @@ mod tests {
         for wrong in ["", "right-fn", "capslock", "ctrl+", "middle-ctrl"] {
             assert_eq!(Chord::parse(wrong), None, "{wrong}");
         }
+        assert_eq!((pretty("ctrl+win"), pretty("right-option")), ("Ctrl+Win".into(), "Right Option".into()));
         for name in crate::system::HOLD_KEYS {
             assert!(Chord::parse(name).is_some(), "{name}");
         }
