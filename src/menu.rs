@@ -9,7 +9,7 @@ use crate::{
     keys::pretty,
     local, recording,
     settings::{self, NAME},
-    system,
+    soniox, system,
 };
 
 #[derive(Clone, Debug)]
@@ -37,6 +37,7 @@ pub enum Row {
     More(String, Vec<Row>),
 }
 
+#[derive(Clone)]
 pub struct Item {
     pub title: String,
     /// The letter of its shortcut.
@@ -74,9 +75,13 @@ impl App {
         let session = settings::get("session");
         let threads = agent::threads();
         let hold = settings::get("hold");
-        let mut rows = vec![
-            Row::Label(self.status()),
-            Row::Line,
+        let mut rows = vec![Row::Label(self.status()), Row::Line];
+        let get_local = item(format!("Get local speech ({} MB)", download::left()), Do::GetLocal).enabled(!self.downloading());
+        let ready = local::ready() || soniox::has_key();
+        if !ready {
+            rows.extend([item("Add a Soniox key…", Do::OpenSettings).row(), get_local.clone().row(), Row::Line]);
+        }
+        rows.extend([
             item(format!("Dictate (or hold {})", pretty(&hold)), Do::Dictate)
                 .letter('D')
                 .marked(self.dictation().is_some())
@@ -84,10 +89,8 @@ impl App {
             item("Copy last dictation", Do::CopyLast).enabled(!self.last_dictation.borrow().is_empty()).row(),
             Row::More("Recent dictations".into(), self.recent()),
             Row::Line,
-        ];
-        if threads.is_empty() {
-            rows.push(Row::Label("No T3 Code sessions on this computer".into()));
-        } else {
+        ]);
+        if !threads.is_empty() {
             let known = threads.iter().find(|thread| thread.id == session);
             let title = known.map_or("Choose a session".into(), |thread| format!("Session: {}", short(&thread.title, 32)));
             let list = threads
@@ -98,14 +101,13 @@ impl App {
             rows.push(item("Speak its replies", Do::Replies).letter('M').marked(self.enabled.get()).enabled(chosen).row());
             rows.push(item("Talk to it hands-free", Do::HandsFree).marked(self.hands().is_some()).enabled(chosen).row());
             rows.push(item("Stop speaking", Do::Stop).letter('S').enabled(self.speech.borrow().is_some()).row());
+            rows.push(Row::Line);
         }
-        rows.push(Row::Line);
         let keys = system::HOLD_KEYS.iter().map(|key| item(pretty(key), Do::Hold(key)).marked(*key == hold).row());
-        rows.push(Row::More("Hold to dictate".into(), keys.collect()));
-        rows.push(item("Listen through a wireless headset", Do::Wireless).marked(wireless()).row());
-        if !local::ready() || download::left() > 0 {
-            let title = format!("Get local speech ({} MB)", download::left());
-            rows.push(item(title, Do::GetLocal).enabled(!self.downloading()).row());
+        rows.push(Row::More("Key to hold".into(), keys.collect()));
+        rows.push(item("Use the microphone of a wireless headset", Do::Wireless).marked(wireless()).row());
+        if ready && download::left() > 0 {
+            rows.push(get_local.row());
         }
         rows.push(item("Open at login", Do::Login).marked(system::opens_at_login()).row());
         rows.push(item("Settings…", Do::OpenSettings).row());

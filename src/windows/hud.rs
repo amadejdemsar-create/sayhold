@@ -192,7 +192,7 @@ impl Drawn {
     fn step(&mut self) -> bool {
         let part = self.last.elapsed().as_secs_f32() / 0.12;
         self.last = Instant::now();
-        self.seen = if self.wanted > self.seen { (self.seen + part).min(1.0) } else { (self.seen - part).max(0.0) };
+        self.seen += (self.wanted - self.seen).clamp(-part, part);
         let mut bars = false;
         for (shown, level) in self.shown.iter_mut().zip(self.levels) {
             bars |= (*shown - level).abs() > 0.005;

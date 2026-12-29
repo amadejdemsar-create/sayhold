@@ -14,6 +14,7 @@ use std::{
 };
 
 use crate::{
+    download,
     local::{self, Vad},
     recording::{self, Recording},
     settings::set_engine,
@@ -126,6 +127,7 @@ fn recover(path: &std::path::Path, cancel: &AtomicBool, emit: &dyn Fn(Event)) ->
 /// Waits for speech with the detector on this computer, so audio leaves it only once somebody speaks.
 fn hands_free(audio: &Receiver<Feed>, cancel: &AtomicBool, emit: &dyn Fn(Event)) -> Outcome {
     const LEAD: usize = 13; // Frames of 32 ms kept from before the first word.
+    download::detector().map_err(|_| "Speech detector not downloaded")?;
     let mut vad = Vad::load().map_err(|_| "Speech detector failed")?;
     emit(Event::Ready);
     let mut tail: Vec<f32> = Vec::new();

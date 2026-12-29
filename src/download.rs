@@ -1,4 +1,4 @@
-//! Fetches the speech models and their libraries, once and only when asked. Every file has a fixed version and checksum.
+//! Fetches the speech models and their libraries, once: all of them when asked, the small detector with hands-free. Every file has a fixed version and checksum.
 //! None of them ships with this program: THIRD-PARTY.md names their makers and licences.
 
 use std::{
@@ -102,21 +102,41 @@ pub fn model(name: &str) -> Option<PathBuf> {
     [folder(), agent::data().join("speech/models")].map(|place| place.join(name)).into_iter().find(|path| path.is_file())
 }
 
-fn missing() -> Vec<&'static Part> {
+/// What hands-free needs to notice speech, also with Soniox.
+const DETECTOR: [&str; 2] = ["transcribe", VAD];
+
+fn missing(detector: bool) -> Vec<&'static Part> {
     let models = MODELS.iter().filter(|part| model(part.name).is_none());
-    LIBRARIES.iter().filter(|part| !folder().join(part.name).exists()).chain(models).collect()
+    LIBRARIES
+        .iter()
+        .filter(|part| !folder().join(part.name).exists())
+        .chain(models)
+        .filter(|part| !detector || DETECTOR.contains(&part.name))
+        .collect()
 }
 
 /// How much is still to fetch, in megabytes. 0 when everything is here.
 pub fn left() -> u64 {
-    missing().iter().map(|part| (part.bytes / 1_000_000).max(1)).sum()
+    size(&missing(false))
+}
+
+fn size(parts: &[&Part]) -> u64 {
+    parts.iter().map(|part| (part.bytes / 1_000_000).max(1)).sum()
+}
+
+pub fn detector() -> Result<(), String> {
+    get(&missing(true), |_, _| {})
 }
 
 /// `progress` gets megabytes done and in all.
 pub fn all(progress: impl Fn(u64, u64)) -> Result<(), String> {
-    let (all, mut before) = (left(), 0);
+    get(&missing(false), progress)
+}
+
+fn get(parts: &[&Part], progress: impl Fn(u64, u64)) -> Result<(), String> {
+    let (all, mut before) = (size(parts), 0);
     settings::private_folder(&folder()).map_err(|error| error.to_string())?;
-    for part in missing() {
+    for part in parts {
         let mut said = 0;
         fetch(part, |bytes| {
             let now = before + bytes / 1_000_000;
