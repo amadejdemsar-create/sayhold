@@ -1,5 +1,5 @@
 //! Hold a key and speak: to a coding agent, or into any text field. One small program beside the clock.
-#![cfg_attr(windows, windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(feature = "checks")), windows_subsystem = "windows")]
 
 mod agent;
 mod app;
@@ -38,6 +38,7 @@ fn main() {
         ["--local-transcribe"] => local::transcribe_child(),
         ["--local-speak", language] => local::speak_child(language),
         ["--get-local"] => {
+            system::console();
             let result = download::all(|done, all| println!("{done} of {all} MB"));
             println!("{}", result.map_or_else(|error| error, |()| "Local speech is ready".into()));
         }

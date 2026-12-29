@@ -265,6 +265,15 @@ fn local(date: SystemTime) -> libc::tm {
     }
 }
 
+#[cfg(unix)]
+use libc::mktime;
+#[cfg(windows)]
+unsafe extern "C" {
+    /// The libc crate leaves it out for Windows.
+    #[link_name = "_mktime64"]
+    fn mktime(tm: *mut libc::tm) -> libc::time_t;
+}
+
 /// yyyy-MM-dd HH.mm.ss in local time.
 pub fn stamp(date: SystemTime) -> String {
     let t = local(date);
@@ -281,7 +290,7 @@ fn parse(name: &str) -> Option<SystemTime> {
         (tm.tm_year, tm.tm_mon, tm.tm_mday) = (year - 1900, month - 1, day);
         (tm.tm_hour, tm.tm_min, tm.tm_sec) = (hour, minute, second);
         tm.tm_isdst = -1;
-        libc::mktime(&mut tm)
+        mktime(&mut tm)
     };
     let date = UNIX_EPOCH + Duration::from_secs(u64::try_from(seconds).ok()?);
     // Reading it back refuses names that only look like ours, such as a 32nd of May.

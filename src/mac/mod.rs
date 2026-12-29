@@ -291,6 +291,8 @@ pub fn open_at_login(on: bool) -> bool {
 /// Only Windows opens a console for a program.
 pub fn no_window(_: &mut Command) {}
 
+pub fn console() {}
+
 // ---- Permissions
 
 pub fn may_listen() -> bool {
