@@ -14,7 +14,7 @@ use std::{
     cell::{Cell, RefCell},
     env, fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     rc::Rc,
     sync::{
         LazyLock, Mutex,
@@ -40,7 +40,7 @@ use crate::{
     app::{Sign, app},
     draw::Canvas,
     menu::{Do, Row},
-    settings::{self, NAME, home, log},
+    settings::{NAME, home, log},
 };
 
 /// The first one is the default. On Wayland the desktop asks for a key instead.
@@ -143,12 +143,13 @@ pub fn run(launch: fn()) {
         let bus = Connection::session().await?;
         // Without a wait in line, so a second start knows at once.
         bus.request_name_with_flags(ID, zbus::fdo::RequestNameFlags::DO_NOT_QUEUE).await?;
+        bus.object_server().at("/", Door).await?;
         zbus::Result::Ok(bus)
     });
     let _only = match only {
         Ok(bus) => Some(bus),
         // Already running. Many desktops hide the symbol, so this leads to the settings.
-        Err(zbus::Error::NameTaken) => return open(&settings::file()),
+        Err(zbus::Error::NameTaken) => return ask_first(),
         Err(error) => {
             log(&format!("No session bus, so no menu ({error})"));
             None
@@ -161,6 +162,23 @@ pub fn run(launch: fn()) {
         turn(&work, Instant::now() + Duration::from_secs(60));
     }
     leave();
+}
+
+/// What a second start tells the first.
+struct Door;
+
+#[zbus::interface(name = "local.sayhold")]
+impl Door {
+    fn settings(&self) {
+        on_main(crate::window::open);
+    }
+}
+
+fn ask_first() {
+    let ask = async { Connection::session().await?.call_method(Some(ID), "/", Some("local.sayhold"), "Settings", &()).await };
+    if let Err(error) = block_on(ask) {
+        eprintln!("The running app does not answer ({error})");
+    }
 }
 
 /// Ends the program at once. The usual way first takes down the speech libraries while their threads still run, and
@@ -280,9 +298,27 @@ impl Tray {
 }
 
 pub fn open(path: &Path) {
-    if Command::new("xdg-open").arg(path).spawn().is_err() {
-        log(&format!("xdg-open is missing. Open {} yourself", path.display()));
+    browse(&path.to_string_lossy());
+}
+
+/// The desktop knows what opens a file or an address. What the browser prints is not ours.
+pub fn browse(address: &str) {
+    match Command::new("xdg-open").arg(address).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+        Ok(mut child) => drop(thread::spawn(move || child.wait())),
+        Err(_) => log("xdg-open is missing. No page and no file can be shown"),
     }
+}
+
+/// The page of settings opens in the browser.
+pub fn show_page(address: &str) {
+    browse(address);
+}
+
+/// The first language of the system, as two letters.
+pub fn language() -> String {
+    let set =
+        ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(|name| env::var(name).ok().filter(|value| !value.is_empty()));
+    set.and_then(|value| Some(value.split(['_', '.']).next()?.to_owned())).filter(|code| code.len() == 2).unwrap_or("en".into())
 }
 
 fn autostart() -> PathBuf {
@@ -301,7 +337,26 @@ pub fn open_at_login(on: bool) -> bool {
     if on { write().is_some() } else { fs::remove_file(&file).is_ok() }
 }
 
-// ---- What only other systems ask about
+// ---- Permissions. Only Wayland asks.
+
+/// What this system lets an app do only after a yes: id, name, reason, and whether it has the yes.
+pub fn allowed() -> Vec<(&'static str, &'static str, &'static str, bool)> {
+    if !wayland() {
+        return Vec::new();
+    }
+    vec![
+        ("keys", "Keyboard shortcuts", "To notice the key you hold", portal::key_name().is_some()),
+        ("control", "Remote interaction and clipboard", "To paste. Turn on both", portal::ready()),
+    ]
+}
+
+pub fn allow(what: &str) {
+    if what == "keys" {
+        thread::spawn(portal::watch);
+    } else {
+        may_paste(true);
+    }
+}
 
 /// Known only after trying.
 pub fn may_listen() -> bool {

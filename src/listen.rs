@@ -57,7 +57,7 @@ pub fn start(job: Job, cancel: Arc<AtomicBool>, emit: impl Fn(Event) + Send + 's
 
 type Outcome = Result<(), &'static str>;
 
-/// Takes what Soniox understood, or lets Whisper on this computer try the same audio.
+/// Takes what Soniox understood, or lets the model on this computer try the same audio.
 fn decode(
     heard: Result<String, String>,
     pcm: impl FnOnce() -> Option<Vec<i16>>,
@@ -70,7 +70,7 @@ fn decode(
         }
         Err(_) if cancel.load(Ordering::Relaxed) => Err("Cancelled"),
         Err(reason) => {
-            set_engine(&local::instead_of(&reason));
+            set_engine(&local::named(soniox::has_key().then_some(&reason)));
             let pcm = pcm().ok_or("Recording not readable")?;
             if !local::ready() {
                 return Err(local::MISSING);

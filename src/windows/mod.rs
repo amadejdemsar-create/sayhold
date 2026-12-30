@@ -21,6 +21,7 @@ use std::{
 use windows::{
     Win32::{
         Foundation::*,
+        Globalization::GetUserDefaultLocaleName,
         Graphics::Gdi::{CreateBitmap, DeleteObject},
         System::{
             Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
@@ -160,7 +161,7 @@ extern "system" fn answer(hwnd: HWND, message: u32, more: WPARAM, about: LPARAM)
         (WM_RENDERFORMAT, _) => paste::hand_over(),
         (WM_RENDERALLFORMATS, _) => {}
         (TRAY, Some(_)) if matches!(about.0 as u32, WM_LBUTTONUP | WM_RBUTTONUP) => show_menu(),
-        (AGAIN, Some(_)) => show_menu(),
+        (AGAIN, Some(_)) => crate::window::open(),
         (WM_HOTKEY, Some(app)) => app.toggle_dictation(),
         (WM_WTSSESSION_CHANGE, Some(app)) if more.0 as u32 == WTS_SESSION_LOCK => {
             app.modifiers(0, std::time::Instant::now()); // Windows keeps the release for itself.
@@ -359,6 +360,30 @@ pub fn open(path: &Path) {
     unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(path.as_os_str()), None, None, SW_SHOWNORMAL) };
 }
 
+pub fn browse(address: &str) {
+    // SAFETY: complete strings.
+    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(address), None, None, SW_SHOWNORMAL) };
+}
+
+/// Edge comes with Windows and can show a page as a window of its own. Without it the usual browser opens.
+pub fn show_page(address: &str) {
+    let how = HSTRING::from(format!("--app={address} --window-size=736,880 --no-first-run"));
+    // SAFETY: complete strings. A number above 32 means that it started.
+    let started = unsafe { ShellExecuteW(None, w!("open"), w!("msedge.exe"), &how, None, SW_SHOWNORMAL) };
+    if started.0 as usize <= 32 {
+        browse(address);
+    }
+}
+
+/// The language of the system, as two letters.
+pub fn language() -> String {
+    let mut name = [0; 85];
+    // SAFETY: the name fits, 85 is the longest there is.
+    let size = unsafe { GetUserDefaultLocaleName(&mut name) }.max(1) as usize;
+    let name = String::from_utf16_lossy(&name[..size - 1]);
+    name.split('-').next().filter(|code| code.len() == 2).unwrap_or("en").into()
+}
+
 // ---- The registry
 
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
@@ -393,6 +418,13 @@ pub fn open_at_login(on: bool) -> bool {
 }
 
 // ---- What only macOS asks about, and the console
+
+/// Windows has no question to answer, only a switch for the microphone that is on as a rule.
+pub fn allowed() -> Vec<(&'static str, &'static str, &'static str, bool)> {
+    Vec::new()
+}
+
+pub fn allow(_: &str) {}
 
 /// Windows lets every app of the desktop paste. An app that runs as administrator refuses, which the pill then says.
 pub fn may_paste(_: bool) -> bool {

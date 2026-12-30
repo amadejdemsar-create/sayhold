@@ -17,14 +17,15 @@ use std::{
 use libloading::{Library, Symbol};
 
 use crate::{
-    download::{self, WHISPER},
+    download::{self, Model},
     recording::{bytes_of, floats, pcm_of},
+    settings,
 };
 
 type Fault = Box<dyn std::error::Error>;
 
 /// Said when nothing on this computer can recognise speech.
-pub const MISSING: &str = "Add a Soniox key or get local speech";
+pub const MISSING: &str = "Not set up yet. Open Settings";
 
 /// What a library is called here: libname.dylib, libname.so or name.dll.
 fn library_file(name: &str) -> String {
@@ -32,17 +33,13 @@ fn library_file(name: &str) -> String {
 }
 
 pub fn ready() -> bool {
-    download::folder().join("transcribe").join(library_file("transcribe")).exists() && download::model(WHISPER).is_some()
+    download::chosen().left() == 0
 }
 
-/// The name of the engine when it had to take over.
-pub fn instead_of(reason: &str) -> String {
-    format!("This computer ({})", reason.chars().take(60).collect::<String>())
-}
-
-fn model(name: &str) -> Result<CString, Fault> {
-    let path = download::model(name).ok_or("The model is not here")?;
-    Ok(CString::new(path.into_os_string().into_encoded_bytes())?)
+/// The name of the engine, and why it had to take over when it did.
+pub fn named(reason: Option<&str>) -> String {
+    let name = download::chosen().name;
+    reason.map_or(name.into(), |reason| format!("{name} ({})", reason.chars().take(60).collect::<String>()))
 }
 
 /// Libraries that need others beside them. Only Windows has to be told to look there.
@@ -79,8 +76,13 @@ struct SessionParams {
     kv: c_int,
     context: i32,
 }
-#[repr(C, align(8))]
-struct RunParams([u8; 104]); // Filled by the library. The defaults detect the language.
+#[repr(C)]
+struct RunParams {
+    size: u64,
+    kinds: [c_int; 5],
+    language: *const c_char, // Null lets the model find out.
+    rest: [u64; 8],
+}
 /// What does the heavy work, first choice first, as transcribe.cpp counts: 1 processor, 2 Metal, 3 Vulkan.
 const DEVICES: &[c_int] = if cfg!(not(target_os = "macos")) {
     &[3, 1]
@@ -134,7 +136,9 @@ impl Transcribe {
         Err(text.into())
     }
 
-    fn load(&self, file: &str, backend: c_int) -> Result<*mut c_void, Fault> {
+    fn load(&self, model: &Model, backend: c_int) -> Result<*mut c_void, Fault> {
+        let file = model.file().ok_or("The model is not here")?;
+        let file = CString::new(file.into_os_string().into_encoded_bytes())?;
         // SAFETY: params outlive the call, and the library fills them before use.
         unsafe {
             let mut params = LoadParams { size: 0, backend: 0, device: null_mut(), no_mmap: false };
@@ -144,15 +148,20 @@ impl Transcribe {
             let load = self.get::<extern "C" fn(*const c_char, *const LoadParams, *mut *mut c_void) -> c_int>(
                 "transcribe_model_load_file",
             )?;
-            self.check(load(model(file)?.as_ptr(), &params, &mut out))?;
+            self.check(load(file.as_ptr(), &params, &mut out))?;
             Ok(out)
         }
     }
 }
 
-fn whisper(pcm: &[f32], device: c_int) -> Result<String, Fault> {
+fn recognise(pcm: &[f32], device: c_int) -> Result<String, Fault> {
     let library = Transcribe::open()?;
-    let model = library.load(WHISPER, device)?;
+    let chosen = download::chosen();
+    let model = library.load(chosen, device)?;
+    // Saying the language helps when there is only one. A model that cannot find out takes the first.
+    let languages = settings::list("languages");
+    let language = languages.first().filter(|_| languages.len() == 1 || !chosen.detects);
+    let language = language.map(|code| CString::new(code.as_str())).transpose()?;
     // SAFETY: the samples and params outlive the run, and the text is copied before anything is freed.
     unsafe {
         let mut params = SessionParams { size: 0, threads: 0, kv: 0, context: 0 };
@@ -161,8 +170,9 @@ fn whisper(pcm: &[f32], device: c_int) -> Result<String, Fault> {
         let open = library
             .get::<extern "C" fn(*mut c_void, *const SessionParams, *mut *mut c_void) -> c_int>("transcribe_session_init")?;
         library.check(open(model, &params, &mut session))?;
-        let mut how = RunParams([0; 104]);
+        let mut how = RunParams { size: 0, kinds: [0; 5], language: null(), rest: [0; 8] };
         library.get::<extern "C" fn(*mut RunParams)>("transcribe_run_params_init")?(&mut how);
+        how.language = language.as_ref().map_or(null(), |code| code.as_ptr());
         let run = library.get::<extern "C" fn(*mut c_void, *const f32, c_int, *const RunParams) -> c_int>("transcribe_run")?;
         library.check(run(session, pcm.as_ptr(), pcm.len() as c_int, &how))?;
         let text = library.get::<extern "C" fn(*const c_void) -> *const c_char>("transcribe_full_text")?(session);
@@ -181,7 +191,7 @@ pub fn transcribe_child() -> ! {
         let mut bytes = Vec::new();
         std::io::stdin().read_to_end(&mut bytes)?;
         let pcm = floats(&pcm_of(&bytes));
-        let text = first_device(|device| whisper(&pcm, device))?;
+        let text = first_device(|device| recognise(&pcm, device))?;
         Ok(std::io::stdout().write_all(text.as_bytes())?)
     })())
 }

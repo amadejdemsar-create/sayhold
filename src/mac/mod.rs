@@ -6,6 +6,7 @@ mod checks;
 mod hud;
 mod keys;
 mod paste;
+mod window;
 
 use std::{cell::RefCell, path::Path, process::Command, ptr::NonNull};
 
@@ -18,16 +19,15 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSApplicationDelegate, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSImage, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSSquareStatusItemLength, NSStatusBar, NSStatusItem, NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
-    NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceWillSleepNotification,
+    NSApplication, NSApplicationDelegate, NSControlStateValueOn, NSEventModifierFlags, NSImage, NSMenu, NSMenuDelegate,
+    NSMenuItem, NSSquareStatusItemLength, NSStatusBar, NSStatusItem, NSWindowDelegate, NSWorkspace,
+    NSWorkspaceDidActivateApplicationNotification,
 };
 use objc2_application_services::{AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt};
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use objc2_core_foundation::{CFBoolean, CFDictionary};
 use objc2_foundation::{
-    NSDistributedNotificationCenter, NSNotification, NSObject, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL,
-    ns_string,
+    NSLocale, NSNotification, NSObject, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL, ns_string,
 };
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
@@ -38,6 +38,7 @@ pub use self::{
     hud::Pill,
     keys::{install_shortcut, watch_keys},
     paste::{Offer, Window, copy, press_paste, touched},
+    window::show_page,
 };
 use crate::{
     app::{Sign, app},
@@ -113,12 +114,9 @@ define_class!(
             self.watch();
         }
 
-        /// Opening the app again shows the menu at the pointer.
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn reopened(&self, _: &NSApplication, _: bool) -> bool {
-            if let Some(menu) = app().and_then(|app| app.tray.0.borrow().as_ref()?.menu(self.mtm())) {
-                menu.popUpMenuPositioningItem_atLocation_inView(None, NSEvent::mouseLocation(), None);
-            }
+            crate::window::open();
             true
         }
 
@@ -127,6 +125,13 @@ define_class!(
             if let Some(app) = app() {
                 app.quitting();
             }
+        }
+    }
+
+    unsafe impl NSWindowDelegate for Delegate {
+        #[unsafe(method(windowWillClose:))]
+        fn window_closes(&self, _: &NSNotification) {
+            after(0.0, window::gone); // Not while AppKit still works with it.
         }
     }
 
@@ -161,21 +166,10 @@ define_class!(
 impl Delegate {
     fn watch(&self) {
         let center = NSWorkspace::sharedWorkspace().notificationCenter();
-        // SAFETY: the selectors exist here, take one object, and this object lives as long as the app.
+        // SAFETY: the selector exists here, takes one object, and this object lives as long as the app.
         unsafe {
-            for (selector, name) in [
-                (sel!(appChanged:), NSWorkspaceDidActivateApplicationNotification),
-                (sel!(away:), NSWorkspaceWillSleepNotification),
-                (sel!(away:), NSWorkspaceSessionDidResignActiveNotification),
-            ] {
-                center.addObserver_selector_name_object(self, selector, Some(name), None);
-            }
-            NSDistributedNotificationCenter::defaultCenter().addObserver_selector_name_object(
-                self,
-                sel!(away:),
-                Some(ns_string!("com.apple.screenIsLocked")),
-                None,
-            );
+            let name = NSWorkspaceDidActivateApplicationNotification;
+            center.addObserver_selector_name_object(self, sel!(appChanged:), Some(name), None);
         }
     }
 
@@ -273,6 +267,12 @@ pub fn open(path: &Path) {
     NSWorkspace::sharedWorkspace().openURL(&NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy())));
 }
 
+pub fn browse(address: &str) {
+    if let Some(address) = NSURL::URLWithString(&NSString::from_str(address)) {
+        NSWorkspace::sharedWorkspace().openURL(&address);
+    }
+}
+
 pub fn opens_at_login() -> bool {
     // SAFETY: reads a property of the app's own service.
     unsafe { SMAppService::mainAppService().status() == SMAppServiceStatus::Enabled }
@@ -310,6 +310,37 @@ pub fn ask_for_microphone(done: impl Fn(bool) + Send + 'static) {
             AVCaptureDevice::requestAccessForMediaType_completionHandler(kind, &block);
         }
     }
+}
+
+/// What this system lets an app do only after a yes: id, name, reason, and whether it has the yes.
+pub fn allowed() -> Vec<(&'static str, &'static str, &'static str, bool)> {
+    vec![
+        ("microphone", "Microphone", "To hear you", may_listen()),
+        ("accessibility", "Accessibility", "To notice the key and to paste the text", may_paste(false)),
+    ]
+}
+
+/// macOS asks only once. After a no the way leads through its settings.
+pub fn allow(what: &str) {
+    let show = |page: &str| {
+        browse(&format!("x-apple.systempreferences:com.apple.preference.security?Privacy_{page}"));
+    };
+    if what == "accessibility" {
+        may_paste(true); // Puts the app into the list there.
+        return show("Accessibility");
+    }
+    // SAFETY: a constant and a class method without conditions.
+    let new = unsafe {
+        AVMediaTypeAudio
+            .is_some_and(|kind| AVCaptureDevice::authorizationStatusForMediaType(kind) == AVAuthorizationStatus::NotDetermined)
+    };
+    if new { ask_for_microphone(|_| {}) } else { show("Microphone") }
+}
+
+/// The first language of the system, as two letters.
+pub fn language() -> String {
+    let first = NSLocale::preferredLanguages().firstObject().map(|name| name.to_string());
+    first.and_then(|name| Some(name.split(['-', '_']).next()?.to_owned())).filter(|code| code.len() == 2).unwrap_or("en".into())
 }
 
 /// Whether macOS lets this app see keys and press them.

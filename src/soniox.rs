@@ -21,6 +21,9 @@ use crate::{
 
 /// The environment wins over the settings, so a check can hand in a bad key.
 fn key() -> Result<String, String> {
+    if get("speech") == "computer" {
+        return Err("Soniox is off".into());
+    }
     let key = std::env::var("SONIOX_API_KEY").unwrap_or_else(|_| get("soniox-key"));
     if key.is_empty() { Err("no Soniox key".into()) } else { Ok(key) }
 }
@@ -222,10 +225,11 @@ fn file_text(wav: &[u8], made: &mut Vec<String>) -> Result<String, String> {
     }
 }
 
+static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(60))).http_status_as_error(false).build().into()
+});
+
 fn api(method: &str, path: &str, body: Option<(&str, &[u8])>) -> Result<Value, String> {
-    static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
-        ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(60))).http_status_as_error(false).build().into()
-    });
     let url = format!("https://api.{}soniox.com/v1/{path}", region());
     let bearer = format!("Bearer {}", key()?);
     let answer = match (method, body) {
@@ -240,4 +244,19 @@ fn api(method: &str, path: &str, body: Option<(&str, &[u8])>) -> Result<Value, S
         200..300 => answer.body_mut().read_json().map_err(|_| "Soniox sent something unreadable".into()),
         _ => Err(format!("Soniox answered {status}")),
     }
+}
+
+/// In which region Soniox knows this key. Each region has keys of its own.
+pub fn region_of(key: &str) -> Result<&'static str, &'static str> {
+    let mut reached = false;
+    for region in ["", "eu", "jp"] {
+        let host = if region.is_empty() { "api.soniox.com".into() } else { format!("api.{region}.soniox.com") };
+        let ask = AGENT.get(format!("https://{host}/v1/models")).header("Authorization", format!("Bearer {key}")).call();
+        match ask.map(|answer| answer.status().as_u16()) {
+            Ok(200) => return Ok(region),
+            Ok(_) => reached = true,
+            Err(_) => {}
+        }
+    }
+    Err(if reached { "Soniox does not know this key. Copy it again" } else { "Soniox cannot be reached" })
 }
