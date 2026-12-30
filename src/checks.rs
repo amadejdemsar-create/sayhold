@@ -1,5 +1,6 @@
 //! Checks of the real program, made with `--features checks`. They speak recorded samples and press keys for real, but
-//! none of them changes the settings.
+//! only --check-local changes a setting, the
+//! model.
 
 use std::{
     cell::{Cell, RefCell},
@@ -14,6 +15,7 @@ use std::{
 use crate::{
     app::App,
     audio::{Input, SAMPLE},
+    download,
     hud::{Hud, Phase},
     keys::{Chord, FN, Key, LEFT_SHIFT},
     listen::Feed,
@@ -34,6 +36,8 @@ pub fn run(name: &str, rest: &[&str]) -> ! {
         ("--check-paste", _) => paste(),
         ("--paste-target", [file, rest @ ..]) => system::target(PathBuf::from(file), rest.contains(&"blank")),
         ("--pill", _) => pill(),
+        ("--page", _) => page(),
+        ("--speak", [sample]) => speak(Path::new(sample)),
         _ => {
             eprintln!("Unknown check {name}");
             exit(2);
@@ -87,6 +91,31 @@ fn speech(sample: &Path) -> Vec<f32> {
     let at = wav.windows(4).position(|w| w == b"data").expect("a WAV file") + 8;
     assert_eq!(wav[22..28], [1, 0, 0x80, 0x3E, 0, 0], "16 kHz mono");
     recording::floats(&recording::pcm_of(&wav[at..]))
+}
+
+/// The page of settings for another browser, for ten minutes. Every line on the way in opens it once more.
+fn page() {
+    let app = App::new();
+    app.installed.set(true);
+    let (ask, asked) = std::sync::mpsc::channel();
+    std::thread::spawn(move || std::io::stdin().lines().for_each(|_| ask.send(()).unwrap_or_default()));
+    println!("{}", crate::window::address().expect("a page"));
+    system::every(0.2, move || {
+        if asked.try_recv().is_ok() {
+            println!("{}", crate::window::address().expect("a page"));
+        }
+    });
+    pause(600.0);
+}
+
+/// The real app with its window open. It hears the sample whenever it listens.
+fn speak(sample: &Path) -> ! {
+    SAMPLE.set(Some(speech(sample).into()));
+    system::run(|| {
+        App::launch();
+        crate::window::open();
+    });
+    exit(0)
 }
 
 /// Every state with a made-up voice level. No microphone.
@@ -296,13 +325,16 @@ fn dictation(sample: &Path, folder: PathBuf) {
     println!("Old recordings are gone, other files stayed");
 }
 
-/// The model on this computer, without Soniox.
+/// Every model that is on this computer, without Soniox.
 fn local(sample: &Path) {
     let pcm: Vec<i16> = speech(sample).iter().map(|v| (v * 32767.0) as i16).collect();
-    let (began, never) = (Instant::now(), Default::default());
-    let heard = crate::local::transcribe(&pcm, &never).expect("a text");
-    println!("Whisper after {:.2?}: {heard}", began.elapsed());
-    assert!(!heard.is_empty());
+    let here = download::MODELS.iter().filter(|model| model.left() == 0);
+    for model in here.inspect(|model| settings::set("model", model.id)) {
+        let began = Instant::now();
+        let heard = crate::local::transcribe(&pcm, &Default::default()).expect("a text");
+        println!("{} after {:.2?}: {heard}", model.name, began.elapsed());
+        assert!(!heard.is_empty());
+    }
 }
 
 struct Desk {

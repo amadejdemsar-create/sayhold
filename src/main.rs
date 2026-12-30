@@ -20,6 +20,7 @@ mod recording;
 mod session;
 mod settings;
 mod soniox;
+mod window;
 
 /// Everything that depends on the system. A new one needs a folder with the same names in it as `mac`.
 #[cfg_attr(target_os = "macos", path = "mac/mod.rs")]
@@ -40,7 +41,7 @@ fn main() {
         ["--local-transcribe"] => local::transcribe_child(),
         ["--get-local"] => {
             system::console();
-            let result = download::all(|done, all| println!("{done} of {all} MB"));
+            let result = download::chosen().fetch(&false.into(), |done, all| println!("{done} of {all} MB"));
             println!("{}", result.map_or_else(|error| error, |()| "Local speech is ready".into()));
         }
         #[cfg(feature = "checks")]

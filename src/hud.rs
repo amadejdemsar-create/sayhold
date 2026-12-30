@@ -85,6 +85,13 @@ impl Hud {
         }
     }
 
+    /// What the pill shows, and how loud it is right now, from 0 to 1.
+    pub fn now(&self) -> (Phase, f32) {
+        let phase = self.0.phase.borrow().clone();
+        let level = if phase == Phase::Listening { self.0.levels.get()[BARS - 1] } else { 0.0 };
+        (phase, level)
+    }
+
     pub fn show(&self, phase: Phase) {
         let this = &self.0;
         if let Some(log) = this.log.borrow().as_ref() {

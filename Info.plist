@@ -4,6 +4,7 @@
 <key>CFBundleIdentifier</key><string>local.@ID@</string>
 <key>CFBundleExecutable</key><string>@NAME@</string>
 <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+<key>CFBundleIconFile</key><string>icon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>

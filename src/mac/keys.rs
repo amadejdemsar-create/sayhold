@@ -22,16 +22,24 @@ pub fn watch_keys(prompt: bool) -> bool {
     if !may_paste(prompt) {
         return false;
     }
-    let block = RcBlock::new(|event: NonNull<NSEvent>| {
+    let see = |event: NonNull<NSEvent>| {
         if let Some(app) = app() {
             // SAFETY: AppKit keeps the event alive during the call.
             pass(&app, unsafe { event.as_ref() });
         }
+    };
+    let block = RcBlock::new(see);
+    // The first one tells only about keys for other apps, this one about those for the window of this app.
+    let own = RcBlock::new(move |event: NonNull<NSEvent>| {
+        see(event);
+        event.as_ptr()
     });
     let mask = NSEventMask::FlagsChanged | NSEventMask::KeyDown;
     let monitor = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &block);
     let good = monitor.is_some();
-    std::mem::forget(monitor); // For as long as the app runs.
+    // SAFETY: the block hands every event on as it came.
+    let own = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &own) };
+    std::mem::forget((monitor, own)); // For as long as the app runs.
     good
 }
 

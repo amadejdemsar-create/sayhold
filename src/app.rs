@@ -4,13 +4,17 @@ use std::{
     cell::{Cell, OnceCell, RefCell},
     path::PathBuf,
     rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
     thread,
     time::{Duration, Instant},
 };
 
 use crate::{
     audio::{Input, Mic},
-    download,
+    download::Model,
     hud::{Hud, Phase},
     keys::{Action, Chord, Hold, Key, Keys},
     listen::Event,
@@ -19,6 +23,7 @@ use crate::{
     settings::{self, NAME, log},
     soniox,
     system::{self, PASTE, Tray, Window, after, ask_for_microphone, every, may_listen, on_main},
+    window,
 };
 
 /// Taps and other shortcut with the key are mostly over by then. The microphone is open before that, but nothing shows.
@@ -37,6 +42,9 @@ pub enum Sign {
     Problem,
 }
 
+/// The model that is on its way, the bytes that are here, the bytes in all, and what stops it.
+type Fetching = (&'static str, u64, u64, Arc<AtomicBool>);
+
 pub struct App {
     pub tray: Tray,
     pub hud: Hud,
@@ -54,7 +62,7 @@ pub struct App {
     pub last_dictation: RefCell<String>,
     pub failure: RefCell<Option<String>>,
     pub installed: Cell<bool>, // Off in the checks, which must not change settings or react to real keys.
-    download: Cell<Option<(u64, u64)>>,
+    fetching: RefCell<Option<Fetching>>,
 }
 
 thread_local!(static APP: OnceCell<Rc<App>> = const { OnceCell::new() });
@@ -93,7 +101,7 @@ impl App {
             last_dictation: RefCell::default(),
             failure: RefCell::default(),
             installed: Cell::default(),
-            download: Cell::default(),
+            fetching: RefCell::default(),
         });
         APP.with(|app| app.set(this.clone())).ok().expect("one app");
         this
@@ -109,9 +117,14 @@ impl App {
         this.installed.set(true);
         this.tray.show();
         this.follow_settings();
-        this.watch_keys(true);
-        // Asks right away, so the first dictation is not lost to the question.
-        ask_for_microphone(|_| {});
+        // The window asks for permissions one by one. Later they are asked for right away, so no dictation is lost to it.
+        let ready = this.ready();
+        this.watch_keys(ready);
+        if ready {
+            ask_for_microphone(|_| {});
+        } else {
+            window::open();
+        }
         // The first dictation should start as quickly as the others.
         this.hud.prepare();
         if let Some(input) = Input::choose(wireless()).filter(|_| may_listen()) {
@@ -187,12 +200,12 @@ impl App {
         if let Some(failure) = &*self.failure.borrow() {
             return failure.clone();
         }
-        if let Some((done, all)) = self.download.get() {
-            return format!("Downloading local speech, {done} of {all} MB");
+        if let Some((_, done, all)) = self.fetching() {
+            return format!("Getting speech, {done} of {all} MB");
         }
         let now = if let Some(session) = self.dictation().or(self.recovering.borrow().clone()) {
             session.state.get()
-        } else if settings::engine().is_empty() && !soniox::has_key() && !local::ready() {
+        } else if !self.ready() {
             local::MISSING
         } else {
             "Ready"
@@ -210,6 +223,7 @@ impl App {
         if self.installed.get() {
             self.follow_settings();
             self.watch_keys(false);
+            window::tidy();
         }
         if self.dictation().is_some_and(|d| d.state.get() == "Dictating" && d.expired()) {
             self.finish_dictation();
@@ -436,42 +450,57 @@ impl App {
         self.update();
     }
 
-    /// Fetches the model for speech without Soniox.
-    pub fn get_local(&self) {
-        if self.download.get().is_some() {
+    /// Whether something can recognise speech.
+    pub fn ready(&self) -> bool {
+        soniox::has_key() || local::ready()
+    }
+
+    /// Fetches a model for speech on this computer.
+    pub fn fetch(&self, model: &'static Model) {
+        if self.fetching.borrow().is_some() || model.left() == 0 {
             return;
         }
-        self.failure.take();
-        self.download.set(Some((0, download::left())));
-        self.update();
-        thread::spawn(|| {
-            let result = download::all(|done, all| {
+        let cancel = Arc::new(AtomicBool::new(false));
+        *self.fetching.borrow_mut() = Some((model.id, 0, model.left(), cancel.clone()));
+        thread::spawn(move || {
+            let result = model.fetch(&cancel, |done, all| {
                 on_main(move || {
                     if let Some(app) = app() {
-                        app.download.set(Some((done, all)));
+                        if let Some(fetching) = app.fetching.borrow_mut().as_mut() {
+                            (fetching.1, fetching.2) = (done, all);
+                        }
                         app.update();
                     }
                 });
             });
             on_main(move || {
                 let Some(app) = app() else { return };
-                app.download.set(None);
+                app.fetching.take();
                 match result {
                     Ok(()) => {
-                        app.hud.notice("Local speech is ready", true);
-                        app.update();
+                        settings::set("model", model.id);
+                        app.hud.notice("Speech is ready", true);
                     }
+                    Err(_) if cancel.load(Relaxed) => {}
                     Err(error) => {
-                        log(&format!("Local speech not downloaded, {error}"));
-                        app.fail("Local speech not downloaded. Try again");
+                        log(&format!("Model not downloaded, {error}"));
+                        *app.failure.borrow_mut() = Some("The download broke off. Try again".into());
                     }
                 }
+                app.update();
             });
         });
     }
 
-    pub fn downloading(&self) -> bool {
-        self.download.get().is_some()
+    pub fn stop_fetching(&self) {
+        if let Some((_, _, _, cancel)) = &*self.fetching.borrow() {
+            cancel.store(true, Relaxed);
+        }
+    }
+
+    /// Which model is on its way, with the megabytes done and in all.
+    pub fn fetching(&self) -> Option<(&'static str, u64, u64)> {
+        self.fetching.borrow().as_ref().map(|(model, done, all, _)| (*model, *done, *all))
     }
 }
 

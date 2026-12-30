@@ -25,7 +25,8 @@ if [ "$(uname)" = Linux ]; then
 fi
 
 app="${APP_FOLDER:-$HOME/Applications}/$name.app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp icon.icns "$app/Contents/Resources/icon.icns"
 sed "s/@NAME@/$name/g; s/@ID@/$id/g; s/@VERSION@/$version/g" Info.plist > "$app/Contents/Info.plist"
 cp "$target/release/$name" "$app/Contents/MacOS/$name.new"
 mv "$app/Contents/MacOS/$name.new" "$app/Contents/MacOS/$name"

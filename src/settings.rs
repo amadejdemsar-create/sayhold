@@ -8,7 +8,7 @@ use std::{
     time::SystemTime,
 };
 
-use crate::{recording::stamp, system};
+use crate::{download, recording::stamp, system};
 
 pub const NAME: &str = env!("CARGO_BIN_NAME");
 
@@ -42,14 +42,17 @@ fn fresh() -> String {
     format!(
         "# {NAME} settings. A change counts as soon as you save this file.
 
-# Your key from https://console.soniox.com. Without one, speech is recognised on this computer.
+# Where speech is recognised: computer or soniox. The window of the app sets this too.
+speech =
+# The model on this computer: {}
+model =
+# Your key from https://console.soniox.com. Write eu or jp for a key from there.
 soniox-key =
-# Write eu for a key from a European project.
 soniox-region =
 
-# For Soniox: the languages you speak, most used first, as two letters each: en, de, sl
-languages = en
-# For Soniox: names and words that are often misheard, separated by commas.
+# The languages you speak, most used first, as two letters each: en, de, sl
+languages = {}
+# Names and words that Soniox often mishears, separated by commas.
 words =
 
 # Hold this to dictate: {}
@@ -59,6 +62,8 @@ shortcut = {}
 # yes listens through a wireless headset, although it needs a moment to connect. no takes the built-in microphone then.
 wireless-microphone = no
 ",
+        download::MODELS.each_ref().map(|model| model.id).join(", "),
+        system::language(),
         system::HOLD_KEYS.join(", "),
         system::HOLD_KEYS[0],
         system::SHORTCUT
@@ -173,7 +178,7 @@ mod tests {
 
     #[test]
     fn a_new_file_names_every_setting() {
-        for name in ["soniox-key", "languages", "words", "hold", "shortcut", "wireless-microphone"] {
+        for name in ["speech", "model", "soniox-key", "languages", "words", "hold", "shortcut", "wireless-microphone"] {
             assert!(find(&fresh(), name).is_some(), "{name}");
         }
     }

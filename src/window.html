@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Sayhold</title>
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #fafafa; --quiet: #a4a4ac; --line: #26262a; --raised: #161618;
+  --blue: #4db5ff; --green: #3ce294; --amber: #ffb224; --red: #ff6b7d;
+  --t0: #0a1428; --t1: #12286f; --t2: #2a63da; --t3: #86d3ff; --tw: #2450b4;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.6 -.35'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: #000; color: var(--ink);
+  font: 14px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; cursor: default; user-select: none; -webkit-user-select: none;
+}
+button, select, input, textarea { font: inherit; color: inherit; }
+button, select, label { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+body:not(.ready) :is(main, h1) { visibility: hidden; }
+main, header > div { max-width: 720px; margin: 0 auto; padding: 0 32px; position: relative; }
+
+/* The drawing of the key at the top. */
+header {
+  position: relative; height: 176px; overflow: hidden;
+  background:
+    radial-gradient(420px 240px at calc(50% + 230px) 40px, rgb(150 205 255 / .5), transparent 70%),
+    linear-gradient(100deg, #14246e, #1b3fae 45%, #2f7fe0);
+  -webkit-mask-image: linear-gradient(#000 74%, transparent); mask-image: linear-gradient(#000 74%, transparent);
+}
+header::before {
+  content: ""; position: absolute; inset: 0;
+  background:
+    repeating-linear-gradient(90deg, rgb(255 255 255 / .5) 0 1px, transparent 1px 16px) 0 0 / 100% 5px no-repeat,
+    repeating-linear-gradient(90deg, rgb(255 255 255 / .13) 0 1px, transparent 1px 64px),
+    repeating-linear-gradient(rgb(255 255 255 / .13) 0 1px, transparent 1px 64px),
+    repeating-linear-gradient(90deg, rgb(255 255 255 / .06) 0 1px, transparent 1px 16px),
+    repeating-linear-gradient(rgb(255 255 255 / .06) 0 1px, transparent 1px 16px);
+}
+.brand { position: absolute; top: 34px; font-weight: 600; opacity: .85; }
+h1 { position: absolute; top: 57px; margin: 0; width: 400px; font-size: 30px; line-height: 36px; font-weight: 650; letter-spacing: -.022em; }
+#keys { position: absolute; right: 44px; top: 32px; display: flex; gap: 22px; }
+.key { position: relative; min-width: 84px; height: 84px; }
+.key b {
+  display: grid; place-items: end start; height: 100%; padding: 10px 13px; border-radius: 15px; font-size: 17px; font-weight: 600;
+  background: linear-gradient(#20304f, #0d1730); box-shadow: 0 0 0 1.5px rgb(255 255 255 / .8), 0 7px 0 1.5px rgb(6 14 40 / .75);
+  transition: transform .12s, box-shadow .12s, background .12s;
+}
+.down .key b { transform: translateY(6px); background: linear-gradient(#3d8cf5, #2160cf); box-shadow: 0 0 0 1.5px #fff, 0 1px 0 1.5px rgb(6 14 40 / .75), 0 0 44px #8fd0ff; }
+.key::before, .key::after { content: ""; position: absolute; border: 0 dashed rgb(255 255 255 / .55); }
+.key::before { left: 0; right: 0; top: -14px; border-top-width: 1px; }
+.key::after { top: 0; bottom: 0; right: -14px; border-right-width: 1px; }
+
+/* The steps. */
+main { counter-reset: step; margin-top: -14px; padding-bottom: 20px; }
+section { counter-increment: step; margin-bottom: 14px; }
+section[hidden] { display: none; }
+.head { display: flex; align-items: center; gap: 10px; height: 34px; margin-bottom: 6px; }
+h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -.012em; }
+h2::before { content: counter(step); display: inline-block; width: 24px; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.dot { width: 16px; height: 16px; border: 2px solid var(--amber); border-radius: 50%; }
+.dot.on { border: 0; background: var(--green) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.6 8.4 7 10.8l4.6-5.4'/%3E%3C/svg%3E"); }
+.end { margin-left: auto; }
+.tabs { display: flex; padding: 3px; border-radius: 10px; background: var(--raised); }
+.tabs button { height: 28px; padding: 0 14px; border: 0; border-radius: 8px; background: none; color: var(--quiet); font-weight: 500; }
+.tabs [aria-checked=true] { background: #303036; color: var(--ink); }
+.panes { display: grid; }
+.panes > div { grid-area: 1 / 1; min-width: 0; }
+.panes > .off { visibility: hidden; }
+
+.row { display: flex; align-items: center; gap: 12px; min-height: 48px; border-top: 1px solid var(--line); }
+.row > div:first-child { flex: 1; min-width: 0; }
+.row b { font-weight: 600; }
+.row span { color: var(--quiet); }
+.row .best { margin-left: 6px; color: var(--green); }
+.right { width: 64px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink) !important; }
+.act { width: 136px; flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.pick { height: 30px; width: 112px; padding: 0; border: 0; border-radius: 9px; background: #28282d; font-weight: 500; white-space: nowrap; }
+.pick:hover { background: #34343a; }
+.pick.first { background: #2b63dc; }
+.pick.first:hover { background: #1f51c4; }
+.pick:disabled { background: none; color: var(--quiet); cursor: default; }
+#allowed .row { min-height: 40px; }
+.fine { color: var(--green) !important; }
+.names { color: var(--quiet); font-size: 13px; min-height: 28px; border: 0; }
+
+.chips { display: flex; align-items: center; gap: 8px; height: 36px; margin-bottom: 2px; }
+.chips > span { color: var(--quiet); }
+#languages { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+#languages button { height: 28px; padding: 0 10px; border: 0; border-radius: 14px; background: #1b2c58; white-space: nowrap; }
+#languages button:not(:only-child)::after { content: "×"; margin-left: 7px; color: #a9c4ff; }
+#languages button:only-child { cursor: default; }
+select { height: 30px; padding: 0 8px; border: 1px solid #3a3a40; border-radius: 9px; background: #000; }
+
+/* A glass tube, for a download and for your voice. */
+.tube { position: relative; flex: 1; height: 24px; overflow: hidden; border-radius: 12px; background: var(--t0); }
+.tube::after { content: ""; position: absolute; inset: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12), inset 0 1px 1px rgb(255 255 255 / .12); }
+.tube i {
+  position: absolute; inset: 0 auto 0 0; transition: width .12s linear;
+  background: var(--grain), linear-gradient(90deg, var(--t1), var(--t2) max(40%, 100% - 64px), var(--t3)); background-blend-mode: soft-light, normal;
+}
+.tube svg { position: absolute; top: 0; left: calc(100% - 1px); width: 14px; height: 24px; }
+.tube span { position: absolute; inset: 0; padding: 0 12px; line-height: 24px; font-size: 12px; font-weight: 600; color: #fff; z-index: 1; text-shadow: 0 0 4px #0a1428; }
+
+input[type=password] { flex: 1; min-width: 0; height: 34px; padding: 0 12px; border: 1px solid #3a3a40; border-radius: 9px; background: #0c0c0e; user-select: text; -webkit-user-select: text; }
+.link { padding: 0; border: 0; background: none; color: var(--blue); }
+.link:hover { text-decoration: underline; }
+p { margin: 0; color: var(--quiet); }
+.problem { min-height: 20px; }
+.problem, .row .wrong { color: var(--red); }
+[aria-invalid] { border-color: var(--red) !important; }
+textarea { display: block; width: 100%; height: 62px; margin-bottom: 6px; padding: 8px 14px; border: 1px solid #3a3a40; border-radius: 14px; background: #0c0c0e; resize: none; user-select: text; -webkit-user-select: text; font-size: 15px; line-height: 22px; }
+textarea:focus { outline: none; border-color: var(--blue); }
+textarea::placeholder, input::placeholder { color: #8c8c94; }
+footer { display: flex; flex-wrap: wrap; gap: 8px 22px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--quiet); }
+footer label { display: flex; align-items: center; gap: 7px; }
+footer input { width: 15px; height: 15px; margin: 0; accent-color: #2b63dc; }
+#lost { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / .85); font-size: 18px; z-index: 2; text-align: center; }
+#lost[hidden] { display: none; }
+@media (max-width: 640px) { #keys { display: none; } h1 { width: auto; } .names { flex-wrap: wrap; gap: 0 12px; padding-bottom: 4px; } .names > div:first-child { flex-basis: 100%; } .names > span { margin-left: auto; }  footer .end { margin-left: 0; } .right { width: 44px; } .act { width: 112px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<header id="top"><div>
+  <div class="brand">Sayhold</div>
+  <h1 id="title">Hold a key, speak, let&nbsp;go.</h1>
+  <div id="keys" aria-hidden="true"></div>
+</div></header>
+
+<main>
+  <section>
+    <div class="head">
+      <h2>Speech</h2><span class="dot" role="img" id="speech-dot"></span>
+      <div class="tabs end" role="radiogroup" aria-label="Where speech is recognised">
+        <button role="radio" data-speech="computer" id="here"></button>
+        <button role="radio" data-speech="soniox">Online with Soniox</button>
+      </div>
+    </div>
+    <div class="chips"><span>I speak</span><div id="languages"></div>
+      <select id="add" aria-label="Add a language"><option value="">Add</option></select></div>
+    <div class="panes">
+      <div data-pane="computer">
+        <div class="row names"><div>Free and offline. Your voice stays on this computer.</div><span id="measure"></span><div class="act"></div></div>
+        <div id="models"></div>
+      </div>
+      <div data-pane="soniox">
+        <div class="row names"><div>No download. Your voice goes to Soniox, a paid service.</div><span class="wrong" id="soniox-problem" role="alert"></span></div>
+        <form class="row" id="key-form"><input type="password" id="key" aria-label="Soniox key" autocomplete="off" spellcheck="false"><div class="act"><button class="pick first" id="save">Save key</button></div></form>
+        <div class="row"><div><b>No key yet?</b><br><span>You make one on their site and pay them for what you use.</span></div><div class="act"><button class="pick" data-do="console">Get a key</button></div></div>
+        <div class="row"><div><b>When Soniox cannot be reached</b><br><span id="backup"></span></div></div>
+      </div>
+    </div>
+    <p class="problem" id="problem" role="alert"></p>
+  </section>
+
+  <section id="allow">
+    <div class="head"><h2>Permissions</h2><span class="dot" role="img" id="allow-dot"></span></div>
+    <div id="allowed"></div>
+  </section>
+
+  <section>
+    <div class="head"><h2>Try it</h2><span class="dot" role="img" id="try-dot"></span>
+      <label class="end" id="hold-label">Key to hold <select id="hold"></select></label></div>
+    <textarea id="try" aria-label="Your words land here"></textarea>
+    <div class="row" style="border:0;min-height:24px"><div class="tube"><i id="voice" style="width:0"></i><span id="phase" role="status"></span></div></div>
+  </section>
+
+  <footer>
+    <label><input type="checkbox" id="login">Open at login</label>
+    <label><input type="checkbox" id="wireless">Use the microphone of a wireless headset</label>
+    <button class="link end" data-do="file">Settings file</button>
+  </footer>
+</main>
+<div id="lost" hidden>Sayhold is not running.<br>Start it again and open Settings from its menu.</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const name = code => new Intl.DisplayNames("en", { type: "language" }).of(code);
+const wave = '<svg viewBox="0 0 20 24" preserveAspectRatio="none"><path d="M0 0H9C16 4 15 9 12 13S9 20 13 24H0Z" fill="var(--tw)"/><path d="M0 0H7C12 5 12 8 9 13S5 20 7 24H0Z" fill="var(--t3)"/></svg>';
+const size = mb => mb < 1000 ? `${mb} MB` : `${(mb / 1000).toFixed(1)} GB`;
+const codes = "af ar az be bg bn bs ca cs cy da de el en es et fa fi fr gl gu he hi hr hu hy id is it ja ka kk km kn ko lt lv mk ml mn mr ms mt ne nl no pa pl pt ro ru sk sl sq sr sv sw ta te th tl tr uk ur uz vi zh".split(" ");
+let now = {}, drawn = {}, seen = false, asked = "", tried = false, own = "", lost = 0;
+
+async function send(what, value = "") {
+  try {
+    own = (await (await fetch(what, { method: "POST", body: value })).json()).problem || "";
+  } catch { own = "That did not reach the app"; }
+  await look();
+  return !own;
+}
+
+/** Draws a part again only when it changed, and keeps the keyboard where it was. */
+function draw(id, html) {
+  if (drawn[id] === html) return;
+  drawn[id] = html;
+  const at = document.activeElement?.dataset?.at;
+  $(id).innerHTML = html;
+  if (at) $(id).querySelector(`[data-at="${at}"]`)?.focus();
+}
+
+/** Only a real change is read out. */
+function say(id, words) {
+  if ($(id).textContent !== words) $(id).textContent = words;
+}
+
+function dot(id, done) {
+  $(id).classList.toggle("on", done);
+  $(id).setAttribute("aria-label", done ? "Done" : "To do");
+}
+
+function model(m) {
+  const busy = now.fetching, here = m.left === 0, used = m.id === now.model && here;
+  let act;
+  if (busy?.[0] === m.id) {
+    const part = Math.max(4, 100 * busy[1] / busy[2]);
+    act = `<div class="tube" title="${size(busy[1])} of ${size(busy[2])}"><i style="width:calc(${part}% - 10px)">${wave}</i><span>${Math.floor(100 * busy[1] / busy[2])}%</span></div><button class="link" data-at="${m.id}" data-do="stop">Stop</button>`;
+  } else if (!m.knows && !here) act = `<button class="pick" disabled>Not your language</button>`;
+  else if (used) act = '<span class="fine">✓ In use</span>';
+  else if (here) act = `<button class="pick" data-at="${m.id}" data-do="model" data-value="${m.id}">Use</button>`;
+  else act = `<button class="pick ${m.best && !now.ready ? "first" : ""}" data-at="${m.id}" data-do="fetch" data-value="${m.id}" aria-label="Get ${m.name}, ${size(m.size)}" ${busy ? "disabled" : ""}>Get ${size(m.size)}</button>`;
+  const right = m.wrong === null ? "–" : `${Math.round(100 - m.wrong)}%`;
+  return `<div class="row"><div><b>${m.name}</b>${m.best ? `<span class="best">Best for you</span>` : ""}<br><span>${m.about}</span></div><span class="right">${right}</span><div class="act">${act}</div></div>`;
+}
+
+function show() {
+  const s = now, soniox = s.speech === "soniox", mac = s.system === "macos";
+  const key = s.desktop || s.holds.find(([id]) => id === s.hold)?.[1] || s.hold;
+  const named = key.length < 25; // Else the desktop has not said yet which one it is.
+  $("title").innerHTML = `Hold ${named ? key.replace("<", "") : "a key"},<br>speak, let go.`;
+  draw("keys", !named ? "" : key.split("+").slice(0, 3).map(part => `<div class="key"><b>${part}</b></div>`).join(""));
+  $("top").classList.toggle("down", s.phase === "Listening" || s.phase === "Starting");
+  $("here").textContent = { macos: "On this Mac", windows: "On this PC" }[s.system] || "On this computer";
+  document.querySelectorAll("[data-speech]").forEach(b => b.setAttribute("aria-checked", b.dataset.speech === s.speech));
+  document.querySelectorAll("[data-pane]").forEach(p => { p.classList.toggle("off", p.dataset.pane !== s.speech); p.inert = p.dataset.pane !== s.speech; });
+  dot("speech-dot", s.ready);
+
+  draw("languages", s.languages.map(code => `<button data-at="l-${code}" data-language="${code}" ${s.languages.length > 1 ? `aria-label="Remove ${name(code)}"` : ""}>${name(code)}</button>`).join(""));
+  const letters = ["ja", "zh", "ko"].includes(s.hardest);
+  $("measure").textContent = `${letters ? "Characters" : "Words"} right in ${name(s.hardest)}`;
+  draw("models", s.models.map(model).join(""));
+
+  $("key").placeholder = s.key ? "Saved. Paste another one to replace it" : "Paste your Soniox key";
+  const spare = s.models.find(m => m.id === s.model && m.left === 0);
+  $("backup").textContent = spare ? `${spare.name} on this computer takes over.` : "Your recording waits in the menu. With a model on this computer, that takes over.";
+  say("problem", !soniox && own || s.problem || "");
+  say("soniox-problem", soniox ? own : "");
+  $("key").toggleAttribute("aria-invalid", soniox && !!own);
+
+  $("allow").hidden = !s.allowed.length;
+  dot("allow-dot", s.allowed.every(a => a.yes));
+  draw("allowed", s.allowed.map(a => `<div class="row"><div><b>${a.name}</b> <span>${!a.yes && asked === a.id ? "Your system asks now, maybe behind this window" : a.why}</span></div><div class="act">${a.yes ? '<span class="fine">✓ Allowed</span>' : `<button class="pick first" data-at="a-${a.id}" data-do="allow" data-value="${a.id}">Allow</button>`}</div></div>`).join(""));
+
+  $("hold-label").hidden = !!s.desktop;
+  draw("hold", s.holds.map(([id, words]) => `<option value="${id}">${words}</option>`).join(""));
+  if (document.activeElement !== $("hold")) $("hold").value = s.hold;
+  const coming = s.fetching && s.models.find(m => m.id === s.fetching[0]);
+  const missing = !s.ready && coming ? `You can try it when ${coming.name} is here` : !s.ready ? "First choose how speech is recognised, in step 1" : s.allowed.some(a => !a.yes) ? "First allow what step 2 asks for" : "";
+  $("try").placeholder = missing || (document.activeElement === $("try") ? `Hold ${key} and say something` : `Click here, hold ${key} and say something`);
+  dot("try-dot", tried);
+  say("phase", s.phase || (tried ? `It works. Close this window and dictate anywhere. ${mac ? "The menu bar" : "The tray"} brings it back` : "Your voice shows here"));
+  $("voice").style.width = `${s.phase === "Listening" ? 4 + 92 * s.level : 0}%`;
+  $("login").checked = s.login;
+  $("wireless").checked = s.wireless;
+  document.body.classList.add("ready");
+  if (!seen && !missing) $("try").focus({ preventScroll: true });
+  seen = true;
+}
+
+async function look() {
+  try {
+    const answer = await fetch("state");
+    if (!answer.ok) throw 0;
+    now = await answer.json();
+    lost = 0;
+    show();
+  } catch { lost++; }
+  $("lost").hidden = lost < 3;
+}
+
+document.addEventListener("click", event => {
+  const at = event.target.closest("[data-do],[data-speech],[data-language]");
+  if (!at) return;
+  const { do: what, value, speech, language } = at.dataset;
+  if (what === "allow") asked = value;
+  if (speech) send("speech", speech);
+  else if (language) now.languages.length > 1 && send("languages", now.languages.filter(code => code !== language).join(","));
+  else send(what, value);
+});
+$("add").insertAdjacentHTML("beforeend", codes.map(code => [name(code), code]).sort().map(([words, code]) => `<option value="${code}">${words}</option>`).join(""));
+$("add").onchange = () => { const code = $("add").value; $("add").value = ""; if (code && !now.languages.includes(code)) send("languages", [...now.languages, code].join(",")); };
+$("hold").onchange = () => send("hold", $("hold").value);
+$("login").onchange = () => send("login", $("login").checked ? "yes" : "no");
+$("wireless").onchange = () => send("wireless", $("wireless").checked ? "yes" : "no");
+$("try").oninput = event => { if (event.inputType === "insertFromPaste") tried = true; };
+$("key-form").onsubmit = async event => {
+  event.preventDefault();
+  $("save").textContent = "Checking…";
+  if (await send("key", $("key").value.trim())) $("key").value = "";
+  $("save").textContent = "Save key";
+};
+(async function again() { await look(); setTimeout(again, now.phase ? 80 : 350); })();
+</script>
+</html>
