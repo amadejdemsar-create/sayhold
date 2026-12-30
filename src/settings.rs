@@ -47,9 +47,9 @@ soniox-key =
 # Write eu for a key from a European project.
 soniox-region =
 
-# The languages you speak, most used first, as two letters each: en, de, sl
+# For Soniox: the languages you speak, most used first, as two letters each: en, de, sl
 languages = en
-# Names and words that are often misheard, separated by commas.
+# For Soniox: names and words that are often misheard, separated by commas.
 words =
 
 # Hold this to dictate: {}

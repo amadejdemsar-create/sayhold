@@ -25,7 +25,7 @@ use std::{
 };
 
 use ksni::blocking::{Handle, TrayMethods};
-use zbus::{Connection, MatchRule, MessageStream, block_on, message};
+use zbus::{Connection, block_on};
 
 #[cfg(feature = "checks")]
 pub use self::checks::*;

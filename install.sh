@@ -19,7 +19,7 @@ if [ "$(uname)" = Linux ]; then
     mv "$program.new" "$program"
     # Desktops know the app by this file, also when they ask you for permissions.
     printf '%s\n' '[Desktop Entry]' Type=Application "Name=$name" "Exec=$program" Icon=audio-input-microphone \
-        'Comment=Talk to your coding agents' 'Categories=Utility;' > "$entries/local.$id.desktop"
+        'Comment=Hold a key, speak and let go' 'Categories=Utility;' > "$entries/local.$id.desktop"
     echo "$program is ready. Quit it if it runs, then start $name from the menu of your desktop."
     exit
 fi

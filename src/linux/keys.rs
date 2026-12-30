@@ -1,11 +1,6 @@
 //! The held key and the shortcut on X11. On Wayland the portal has them.
 
-use std::{
-    cell::RefCell,
-    sync::{LazyLock, Mutex},
-    thread,
-    time::Instant,
-};
+use std::{cell::RefCell, sync::LazyLock, thread, time::Instant};
 
 use x11rb::{connection::Connection, protocol::xproto::*};
 
