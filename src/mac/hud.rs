@@ -20,6 +20,7 @@ use objc2_quartz_core::{
 use super::main_thread;
 use crate::{
     hud::{BARS, Levels, Phase},
+    settings::log,
     system::after,
 };
 
@@ -52,19 +53,21 @@ impl Pill {
     pub fn appear(&self, phase: &Phase) {
         let mut slot = self.0.borrow_mut();
         let (at, scale) = place();
-        if slot.as_ref().is_none_or(|d| d.scale != scale) {
-            *slot = Some(Drawn::new(scale));
-        }
-        let drawn = slot.as_mut().unwrap();
+        // A new panel each time, made in 2 ms. macOS can drop an old one from all spaces but one, and then it never shows
+        // over a full screen app again, whatever is set on it.
+        let drawn = slot.insert(Drawn::new(scale));
         drawn.still = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
         instantly(|| {
             drawn.present(false);
-            drawn.fill(phase).removeFromSuperlayer(); // Still there when the pill comes back while leaving.
+            drawn.fill(phase);
         });
         if let Some(at) = at {
             drawn.panel.setFrameOrigin(at);
         }
         drawn.panel.orderFrontRegardless();
+        if !drawn.panel.isOnActiveSpace() {
+            log("The pill is not on the space in front");
+        }
         CATransaction::flush();
         animate(0.12, unsafe { kCAMediaTimingFunctionEaseOut }, || drawn.present(true));
         CATransaction::flush(); // On screen now, also when the microphone keeps the main thread busy next.
@@ -91,11 +94,7 @@ impl Pill {
 
     /// Nothing keeps animating behind a hidden window.
     pub fn gone(&self) {
-        if let Some(drawn) = self.0.borrow_mut().as_mut() {
-            drawn.panel.orderOut(None);
-            drawn.content.removeFromSuperlayer();
-            drawn.bars.clear();
-        }
+        self.0.take();
     }
 
     pub fn level(&self, levels: &Levels) {
@@ -139,6 +138,13 @@ fn rect(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> CGRect {
 
 fn white(alpha: CGFloat) -> Retained<NSColor> {
     NSColor::colorWithWhite_alpha(1.0, alpha)
+}
+
+/// macOS itself holds on to a panel until it is ordered out.
+impl Drop for Drawn {
+    fn drop(&mut self) {
+        self.panel.orderOut(None);
+    }
 }
 
 impl Drawn {
