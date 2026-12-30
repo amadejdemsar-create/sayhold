@@ -1,7 +1,6 @@
-//! Hold a key and speak: to a coding agent, or into any text field. One small program beside the clock.
+//! Hold a key, speak and let go: the words land in the text field you are in. One small program beside the clock.
 #![cfg_attr(all(windows, not(feature = "checks")), windows_subsystem = "windows")]
 
-mod agent;
 mod app;
 mod audio;
 #[cfg(feature = "checks")]
@@ -21,8 +20,6 @@ mod recording;
 mod session;
 mod settings;
 mod soniox;
-mod speak;
-mod text;
 
 /// Everything that depends on the system. A new one needs a folder with the same names in it as `mac`.
 #[cfg_attr(target_os = "macos", path = "mac/mod.rs")]
@@ -41,7 +38,6 @@ fn main() {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match arguments[..] {
         ["--local-transcribe"] => local::transcribe_child(),
-        ["--local-speak", language] => local::speak_child(language),
         ["--get-local"] => {
             system::console();
             let result = download::all(|done, all| println!("{done} of {all} MB"));

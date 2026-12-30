@@ -10,7 +10,6 @@ use std::{
 };
 
 use crate::system::{Device, Ear};
-pub use crate::system::{Player, Talk};
 
 pub type Outcome<T = ()> = Result<T, String>;
 

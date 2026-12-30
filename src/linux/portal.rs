@@ -118,12 +118,7 @@ async fn shortcuts() -> Result<(), Fault> {
     let ours = |id, about: &'static str, key: &'static str| {
         (id, Options::from([("description", about.into()), ("preferred_trigger", key.into())]))
     };
-    let list = vec![
-        ours("hold", "Hold to dictate", "LOGO+z"),
-        ours("D", "Start or finish a dictation", "CTRL+ALT+SHIFT+d"),
-        ours("S", "Stop speaking", "CTRL+ALT+SHIFT+s"),
-        ours("M", "Speak the replies of the session", "CTRL+ALT+SHIFT+m"),
-    ];
+    let list = vec![ours("hold", "Hold to dictate", "LOGO+z"), ours("D", "Start or finish a dictation", "CTRL+ALT+SHIFT+d")];
     let rule = MatchRule::builder().msg_type(message::Type::Signal).interface(SHORTCUTS).build()?;
     let mut signals = MessageStream::for_match_rule(rule, bus()?, None).await?;
     let answer = ask(SHORTCUTS, "BindShortcuts", Options::new(), |options| (&session, list, "", options)).await?;
@@ -144,9 +139,9 @@ async fn shortcuts() -> Result<(), Fault> {
             _ => continue,
         };
         let (_, id, _, _): (OwnedObjectPath, String, u64, Answer) = signal.body().deserialize()?;
-        on_main(move || match (app(), id.chars().next()) {
-            (Some(app), Some('h')) => app.held(down, at),
-            (Some(app), Some(letter)) if down => app.shortcut(letter),
+        on_main(move || match app() {
+            Some(app) if id == "hold" => app.held(down, at),
+            Some(app) if down => app.toggle_dictation(),
             _ => {}
         });
     }

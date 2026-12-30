@@ -36,9 +36,9 @@ use windows::{
 };
 
 pub use self::{
-    audio::{Device, Ear, Player, Talk},
+    audio::{Device, Ear},
     gdi::{line_of_text, width_of_text},
-    keys::{install_shortcuts, press_paste, watch_keys},
+    keys::{install_shortcut, press_paste, watch_keys},
     paste::{Offer, Window, copy, touched},
     surface::{Surface, movement},
 };
@@ -56,7 +56,7 @@ use crate::{
 /// The first one is the default. Every keyboard has it, and Windows gives it no meaning of its own.
 pub const HOLD_KEYS: [&str; 2] = ["ctrl+win", "right-ctrl"];
 /// Without Shift it would be the right Alt key of many European keyboards.
-pub const SHORTCUTS: &str = "ctrl+alt+shift";
+pub const SHORTCUT: &str = "ctrl+alt+shift";
 pub const PASTE: &str = "Ctrl+V";
 pub const ALLOW_PASTE: &str = "Copied";
 pub const ALLOW_MICROPHONE: &str = "Allow the microphone in Windows Settings";
@@ -161,16 +161,10 @@ extern "system" fn answer(hwnd: HWND, message: u32, more: WPARAM, about: LPARAM)
         (WM_RENDERALLFORMATS, _) => {}
         (TRAY, Some(_)) if matches!(about.0 as u32, WM_LBUTTONUP | WM_RBUTTONUP) => show_menu(),
         (AGAIN, Some(_)) => show_menu(),
-        (WM_HOTKEY, Some(app)) => {
-            if let Some(letter) = char::from_u32(more.0 as u32) {
-                app.shortcut(letter);
-            }
-        }
+        (WM_HOTKEY, Some(app)) => app.toggle_dictation(),
         (WM_WTSSESSION_CHANGE, Some(app)) if more.0 as u32 == WTS_SESSION_LOCK => {
-            app.end_session();
             app.modifiers(0, std::time::Instant::now()); // Windows keeps the release for itself.
         }
-        (WM_POWERBROADCAST, Some(app)) if more.0 as u32 == PBT_APMSUSPEND => app.end_session(),
         (WM_ENDSESSION, Some(app)) if more.0 != 0 => app.quitting(),
         (other, Some(app)) if other == TASKBAR.get() => app.tray.show(),
         // SAFETY: everything else gets the usual answer.
@@ -310,7 +304,7 @@ fn picture(sign: Sign) -> HICON {
 }
 
 fn show_menu() {
-    fn fill(menu: HMENU, rows: Vec<Row>, choices: &mut Vec<Do>, shortcuts: &str) {
+    fn fill(menu: HMENU, rows: Vec<Row>, choices: &mut Vec<Do>, shortcut: &str) {
         for row in rows {
             // A single & would underline the next letter.
             let text = |title: &str| HSTRING::from(title.replace('&', "&&"));
@@ -321,7 +315,7 @@ fn show_menu() {
                     Row::Label(title) => AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, &text(&title)),
                     Row::More(title, rows) => {
                         let Ok(more) = CreatePopupMenu() else { continue };
-                        fill(more, rows, choices, shortcuts);
+                        fill(more, rows, choices, shortcut);
                         AppendMenuW(menu, MF_POPUP, more.0 as usize, &text(&title))
                     }
                     Row::Item(item) => {
@@ -333,8 +327,8 @@ fn show_menu() {
                         if !item.enabled {
                             how |= MF_GRAYED;
                         }
-                        let keys = item.letter.filter(|_| !shortcuts.is_empty());
-                        let keys = keys.map_or(String::new(), |letter| format!("\t{shortcuts}+{letter}"));
+                        let keys = item.letter.filter(|_| !shortcut.is_empty());
+                        let keys = keys.map_or(String::new(), |letter| format!("\t{shortcut}+{letter}"));
                         AppendMenuW(menu, how, choices.len(), &text(&(item.title + &keys)))
                     }
                 }
@@ -346,7 +340,7 @@ fn show_menu() {
     // SAFETY: the menu lives until it is closed. Without the foreground it would not close on a click elsewhere.
     let chosen = unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
-        fill(menu, app.menu(), &mut choices, &pretty(&settings::get("shortcuts")));
+        fill(menu, app.menu(), &mut choices, &pretty(&settings::get("shortcut")));
         let mut at = POINT::default();
         let _ = GetCursorPos(&mut at);
         let _ = SetForegroundWindow(window().unwrap());

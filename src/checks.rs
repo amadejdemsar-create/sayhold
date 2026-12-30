@@ -1,5 +1,5 @@
 //! Checks of the real program, made with `--features checks`. They speak recorded samples and press keys for real, but
-//! none of them changes the settings, and only `--check-send` sends a message, to the session you name.
+//! none of them changes the settings.
 
 use std::{
     cell::{Cell, RefCell},
@@ -12,35 +12,26 @@ use std::{
 };
 
 use crate::{
-    agent::{self, Reply},
     app::App,
-    audio::{Input, Player, SAMPLE},
+    audio::{Input, SAMPLE},
     hud::{Hud, Phase},
     keys::{Chord, FN, Key, LEFT_SHIFT},
-    listen::{Event, Feed, Job},
+    listen::Feed,
     menu::{Do, Row},
     recording, settings,
-    speak::Speech,
     system::{self, Window},
-    text,
 };
 
 pub fn run(name: &str, rest: &[&str]) -> ! {
     system::prepare_checks();
     match (name, rest) {
-        ("--check", _) => replies_and_errors(),
-        ("--check-replies", _) => speaking(),
         ("--check-menu", _) => menu(),
         ("--check-mic", _) => mic(),
         ("--check-dictation", [sample, rest @ ..]) => {
             dictation(Path::new(sample), rest.first().map_or_else(temporary, PathBuf::from));
         }
-        ("--check-hands-free", [sample]) => hands_free(Path::new(sample)),
         ("--check-local", [sample]) => local(Path::new(sample)),
         ("--check-paste", _) => paste(),
-        ("--check-send", [thread]) => {
-            assert!(agent::send(thread, "A test of Sayhold. Nothing to do."), "T3 Code did not take the message");
-        }
         ("--paste-target", [file, rest @ ..]) => system::target(PathBuf::from(file), rest.contains(&"blank")),
         ("--pill", _) => pill(),
         _ => {
@@ -125,75 +116,7 @@ fn pill() {
     }
 }
 
-/// The sessions of T3 Code, and what happens when T3 cannot be read.
-fn replies_and_errors() {
-    let threads = agent::threads();
-    let reply = threads.iter().find_map(|thread| agent::latest(&thread.id).ok().filter(|reply| reply.run >= 0));
-    println!("{} sessions, a finished reply: {}", threads.len(), reply.is_some());
-    let reply = reply.unwrap_or(Reply { run: 1, text: "Hello.".into() });
-
-    let (app, _) = silent();
-    let broken = || *app.source.borrow_mut() = Box::new(|| Err("asked to".into()));
-    let working = |reply: &Reply| {
-        let reply = reply.clone();
-        *app.source.borrow_mut() = Box::new(move || Ok(reply.clone()));
-    };
-    let failure = || app.failure.borrow().clone();
-    let speaking = || app.speech.borrow().is_some();
-    working(&reply);
-    app.tick();
-    app.change();
-    broken();
-    app.tick();
-    assert!(app.enabled.get() && failure().is_none());
-    for _ in 0..4 {
-        app.tick();
-    }
-    assert_eq!(failure().as_deref(), Some("Reconnecting to T3 Code"));
-    working(&reply);
-    app.tick();
-    assert!(!speaking() && failure().is_none() && app.enabled.get());
-    app.change();
-    broken();
-    app.change();
-    working(&reply);
-    app.tick();
-    assert!(!speaking() && app.enabled.get());
-    println!("After a break in reading, old replies are not spoken");
-    app.volume.set(0.0);
-    working(&Reply { run: reply.run + 1, text: "Voice mode is on.".into() });
-    app.tick();
-    assert!(speaking());
-    app.stop();
-    app.tick();
-    assert!(!speaking() && app.enabled.get());
-    println!("A new reply is spoken once");
-}
-
-/// Real synthesis and muted playback.
-fn speaking() {
-    let (app, _) = silent();
-    app.volume.set(0.0);
-    let playing = || app.speech.borrow().as_ref().is_some_and(|s| s.player.as_ref().is_some_and(Player::playing));
-    let over = || app.speech.borrow().is_none();
-    let began = Instant::now();
-    app.speak("The first sentence checks that speech starts early. The second one checks that a reply ends as it should.");
-    assert!(wait(45.0, playing), "No sound");
-    let first = began.elapsed();
-    assert!(wait(40.0, over), "The reply did not end");
-    println!("A reply started after {first:.2?} and ended after {:.2?}. {}", began.elapsed(), settings::engine());
-    app.speak("This one is stopped.");
-    app.stop();
-    pause(0.3);
-    assert!(over());
-    // Nothing comes, and then the maker reports a failure: the next reply must still work.
-    *app.speech.borrow_mut() = Some(Speech::start(999, "", "en".into()));
-    app.speech_done(999, false);
-    assert!(over() && app.failure.borrow().is_none());
-    println!("Stopping early and a failed reply passed");
-}
-
-/// The rows of the menu as they would open now, without the titles of sessions and dictations.
+/// The rows of the menu as they would open now, without the titles of dictations.
 fn menu() {
     fn show(rows: &[Row], deep: usize) {
         for row in rows {
@@ -206,8 +129,8 @@ fn menu() {
                     show(rows, deep + 1);
                 }
                 Row::Item(item) => {
-                    let private = matches!(item.what, Do::Session(_) | Do::Pick(_));
-                    let title = if private { "(a session or a dictation)" } else { &item.title };
+                    let private = matches!(item.what, Do::Pick(_));
+                    let title = if private { "(a dictation)" } else { &item.title };
                     let more = [(item.marked, " ✓"), (!item.enabled, " (grey)")];
                     let more: String = more.iter().filter(|(on, _)| *on).map(|(_, text)| *text).collect();
                     println!("{space}{title}{more}");
@@ -373,40 +296,13 @@ fn dictation(sample: &Path, folder: PathBuf) {
     println!("Old recordings are gone, other files stayed");
 }
 
-/// The speech detector and one spoken sentence, printed instead of sent.
-fn hands_free(sample: &Path) {
-    let speech = speech(sample);
-    let (out, events) = std::sync::mpsc::channel();
-    let feed = crate::listen::start(Job::HandsFree, Arc::default(), move |event| _ = out.send(event));
-    assert!(matches!(events.recv_timeout(Duration::from_secs(15)), Ok(Event::Ready)), "No detector");
-    let silence = vec![0.0; 24000];
-    for part in [&silence, &speech, &silence, &silence] {
-        for piece in part.chunks(1600) {
-            let _ = feed.send(Feed::Audio(piece.iter().map(|v| (v * 32767.0) as i16).collect()));
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-    loop {
-        let event = events.recv_timeout(Duration::from_secs(20)).expect("a sentence");
-        println!("{event:?}");
-        assert!(!matches!(event, Event::Failed(_)));
-        if matches!(event, Event::Prompt(_)) {
-            return;
-        }
-    }
-}
-
-/// Both models on this computer, without Soniox.
+/// The model on this computer, without Soniox.
 fn local(sample: &Path) {
     let pcm: Vec<i16> = speech(sample).iter().map(|v| (v * 32767.0) as i16).collect();
     let (began, never) = (Instant::now(), Default::default());
     let heard = crate::local::transcribe(&pcm, &never).expect("a text");
     println!("Whisper after {:.2?}: {heard}", began.elapsed());
-    let (began, mut samples) = (Instant::now(), 0);
-    let lines = text::parts("This is the voice on your own computer.");
-    crate::local::synthesize(&lines, "en", &never, |pcm| samples += pcm.len()).expect("a voice");
-    println!("Supertonic after {:.2?}: {:.1} s of speech", began.elapsed(), samples as f64 / 44100.0);
-    assert!(!heard.is_empty() && samples > 44100);
+    assert!(!heard.is_empty());
 }
 
 struct Desk {

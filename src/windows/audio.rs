@@ -1,14 +1,12 @@
-//! Microphone and playback through WASAPI. Each one has a thread of its own, and Windows converts the sound.
+//! The microphone, through WASAPI. It has a thread of its own, and Windows converts the sound.
 
 use std::{
-    collections::VecDeque,
     sync::{
-        Arc, Condvar, Mutex,
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed},
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
         mpsc,
     },
     thread::{self, JoinHandle},
-    time::Duration,
 };
 
 use windows::{
@@ -22,11 +20,11 @@ use windows::{
         },
         UI::Shell::PropertiesSystem::IPropertyStore,
     },
-    core::{HSTRING, Interface, Result},
+    core::{HSTRING, Result},
 };
 
 use crate::{
-    audio::{FIRST, Line, Outcome, PIECE, Sink},
+    audio::{FIRST, Line, Outcome, PIECE},
     settings::log,
 };
 
@@ -85,18 +83,16 @@ impl Device {
     }
 }
 
-/// One channel of floating point samples. Windows converts between this and what the device wants.
-fn format(rate: u32) -> WAVEFORMATEX {
-    WAVEFORMATEX {
-        wFormatTag: 3, // WAVE_FORMAT_IEEE_FLOAT
-        nChannels: 1,
-        nSamplesPerSec: rate,
-        nAvgBytesPerSec: 4 * rate,
-        nBlockAlign: 4,
-        wBitsPerSample: 32,
-        cbSize: 0,
-    }
-}
+/// One channel of floating point samples at 16 kHz. Windows makes it from what the device gives.
+const FORMAT: WAVEFORMATEX = WAVEFORMATEX {
+    wFormatTag: 3, // WAVE_FORMAT_IEEE_FLOAT
+    nChannels: 1,
+    nSamplesPerSec: 16000,
+    nAvgBytesPerSec: 4 * 16000,
+    nBlockAlign: 4,
+    wBitsPerSample: 32,
+    cbSize: 0,
+};
 
 /// A handle that is closed at the end.
 struct Signal(HANDLE);
@@ -119,24 +115,15 @@ impl Drop for Signal {
 }
 
 /// Opens a stream that wakes `ready` whenever the device wants attention.
-fn open(device: &IMMDevice, rate: u32, talk: bool, ready: &Signal) -> Result<IAudioClient> {
-    // SAFETY: the format and properties outlive their calls.
+fn open(device: &IMMDevice, ready: &Signal) -> Result<IAudioClient> {
+    // SAFETY: the format lives forever.
     unsafe {
-        let client: IAudioClient2 = device.Activate(CLSCTX_ALL, None)?;
-        if talk {
-            // Asks for the processing of a call, which takes our own voice out of what the microphone hears.
-            let how = AudioClientProperties {
-                cbSize: size_of::<AudioClientProperties>() as u32,
-                eCategory: AudioCategory_Communications,
-                ..Default::default()
-            };
-            client.SetClientProperties(&how)?;
-        }
+        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         let flags =
             AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, &format(rate), None)?;
+        client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, &FORMAT, None)?;
         client.SetEventHandle(ready.0)?;
-        client.cast()
+        Ok(client)
     }
 }
 
@@ -154,10 +141,6 @@ pub struct Ear {
 
 impl Ear {
     pub fn new(device: &Device, line: Arc<Mutex<Line>>) -> Outcome<Self> {
-        Self::open(device, line, false)
-    }
-
-    fn open(device: &Device, line: Arc<Mutex<Line>>, talk: bool) -> Outcome<Self> {
         let ready = Arc::new(Signal::new().map_err(describe)?);
         let (over, id, signal) = (Arc::new(AtomicBool::new(false)), device.id.clone(), ready.clone());
         let ((begin, started), (opened, result)) = (mpsc::channel(), mpsc::channel());
@@ -166,7 +149,7 @@ impl Ear {
             com();
             // SAFETY: the id is a complete string.
             let client = unsafe { devices().and_then(|all| all.GetDevice(&id)) };
-            let client = client.and_then(|device| open(&device, 16000, talk, &signal));
+            let client = client.and_then(|device| open(&device, &signal));
             let client = match client {
                 Ok(client) => client,
                 Err(error) => {
@@ -180,7 +163,6 @@ impl Ear {
             {
                 log(&format!("The microphone stopped ({error})"));
             }
-            end.store(true, Relaxed); // Also when the device is gone.
         });
         let this = Self { ready, begin, over, thread: Some(thread) };
         result.recv().unwrap_or_else(|_| Err("Audio setup failed".into()))?;
@@ -189,10 +171,6 @@ impl Ear {
 
     pub fn start(&self) -> Outcome {
         self.begin.send(()).map_err(|_| "Audio setup failed".into())
-    }
-
-    fn running(&self) -> bool {
-        !self.over.load(Relaxed)
     }
 }
 
@@ -236,165 +214,6 @@ fn hear(client: &IAudioClient, ready: &Signal, over: &AtomicBool, line: &Mutex<L
             if last {
                 return client.Stop();
             }
-        }
-    }
-}
-
-/// Hands-free: the microphone and the replies at once.
-pub struct Talk {
-    ear: Ear,
-    pub player: Player,
-}
-
-impl Talk {
-    pub fn open(sink: Sink) -> Outcome<Self> {
-        let device = Device::choose(true).ok_or("No microphone")?;
-        let ear = Ear::open(&device, Arc::new(Mutex::new(Line::To(sink))), true)?;
-        ear.start()?;
-        Ok(Self { ear, player: Player::new(1.0) })
-    }
-
-    pub fn running(&self) -> bool {
-        self.ear.running()
-    }
-}
-
-struct Piece {
-    samples: Vec<f32>,
-    round: u64,
-    done: Box<dyn Fn() + Send>,
-}
-
-#[derive(Default)]
-struct Stage {
-    pieces: Mutex<VecDeque<Piece>>,
-    more: Condvar,
-    queued: AtomicUsize,
-    round: AtomicU64, // Goes up at every stop, so the pieces before it no longer count.
-    over: AtomicBool,
-    problem: Mutex<Option<String>>,
-}
-
-/// Plays pieces of 44.1 kHz mono audio back to back, so playback can start while the rest is still arriving.
-pub struct Player {
-    stage: Arc<Stage>,
-    volume: f32,
-}
-
-impl Player {
-    pub fn new(volume: f32) -> Self {
-        let stage = Arc::new(Stage::default());
-        let run = stage.clone();
-        thread::spawn(move || {
-            com();
-            while !run.over.load(Relaxed) {
-                // A changed output device ends one stream, and the next one opens on the new device.
-                if let Err(error) = speak(&run) {
-                    *run.problem.lock().unwrap() = Some(describe(error));
-                    thread::sleep(Duration::from_millis(200));
-                }
-            }
-        });
-        Self { stage, volume }
-    }
-
-    pub fn playing(&self) -> bool {
-        self.stage.queued.load(Relaxed) > 0
-    }
-
-    /// `done` runs on the thread of the player each time a piece has been heard.
-    pub fn play(&self, pcm: &[i16], done: impl Fn() + Send + Sync + 'static) -> Outcome {
-        let samples = pcm.iter().map(|v| f32::from(*v) / 32768.0 * self.volume).collect();
-        self.stage.queued.fetch_add(1, Relaxed);
-        let piece = Piece { samples, round: self.stage.round.load(Relaxed), done: Box::new(done) };
-        self.stage.pieces.lock().unwrap().push_back(piece);
-        self.stage.more.notify_one();
-        self.resume()
-    }
-
-    pub fn resume(&self) -> Outcome {
-        self.stage.problem.lock().unwrap().take().map_or(Ok(()), Err)
-    }
-
-    /// Forgets what is still queued.
-    pub fn clear(&self) {
-        let mut pieces = self.stage.pieces.lock().unwrap();
-        self.stage.round.fetch_add(1, Relaxed);
-        self.stage.queued.store(0, Relaxed);
-        pieces.clear();
-    }
-
-    pub fn stop(&self) {
-        self.clear();
-        self.stage.over.store(true, Relaxed);
-        self.stage.more.notify_one();
-    }
-}
-
-impl Drop for Player {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
-/// Waits for the first piece, and then plays until nothing is left.
-fn speak(stage: &Stage) -> Result<()> {
-    let empty = |pieces: &mut VecDeque<Piece>| pieces.is_empty() && !stage.over.load(Relaxed);
-    drop(stage.more.wait_while(stage.pieces.lock().unwrap(), empty).unwrap());
-    if stage.over.load(Relaxed) {
-        return Ok(());
-    }
-    let ready = Signal::new()?;
-    // SAFETY: the buffer has room for as many samples as were asked for, and gets exactly that many.
-    unsafe {
-        let device = devices()?.GetDefaultAudioEndpoint(eRender, eConsole)?;
-        let client = open(&device, 44100, false, &ready)?;
-        let (out, room): (IAudioRenderClient, _) = (client.GetService()?, client.GetBufferSize()?);
-        let (mut written, mut round, mut at) = (0u64, stage.round.load(Relaxed), 0);
-        let mut ends: VecDeque<(u64, Piece)> = VecDeque::new(); // Written, but not heard to the end yet.
-        client.Start()?;
-        loop {
-            let waiting = client.GetCurrentPadding()?;
-            if stage.round.load(Relaxed) != round {
-                // Stopped: what lies in the buffer must not be heard either.
-                (round, at) = (stage.round.load(Relaxed), 0);
-                ends.clear();
-                client.Stop()?;
-                client.Reset()?;
-                written = 0;
-                client.Start()?;
-                continue;
-            }
-            while ends.front().is_some_and(|(end, _)| written - u64::from(waiting) >= *end) {
-                let (_, piece) = ends.pop_front().unwrap();
-                if piece.round == stage.round.load(Relaxed) {
-                    stage.queued.fetch_sub(1, Relaxed);
-                    (piece.done)();
-                }
-            }
-            let free = (room - waiting) as usize;
-            let mut samples = Vec::with_capacity(free);
-            {
-                let mut pieces = stage.pieces.lock().unwrap();
-                while let Some(piece) = pieces.front().filter(|_| samples.len() < free) {
-                    let part = &piece.samples[at..piece.samples.len().min(at + free - samples.len())];
-                    samples.extend_from_slice(part);
-                    at += part.len();
-                    if at == piece.samples.len() {
-                        ends.push_back((written + samples.len() as u64, pieces.pop_front().unwrap()));
-                        at = 0;
-                    }
-                }
-            }
-            if !samples.is_empty() {
-                let place = out.GetBuffer(samples.len() as u32)?;
-                place.cast::<f32>().copy_from_nonoverlapping(samples.as_ptr(), samples.len());
-                out.ReleaseBuffer(samples.len() as u32, 0)?;
-                written += samples.len() as u64;
-            } else if ends.is_empty() || stage.over.load(Relaxed) {
-                return client.Stop();
-            }
-            WaitForSingleObject(ready.0, 100);
         }
     }
 }

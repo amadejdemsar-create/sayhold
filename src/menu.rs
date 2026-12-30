@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 
 use crate::{
-    agent,
     app::{App, wireless},
     download,
     keys::pretty,
@@ -18,10 +17,6 @@ pub enum Do {
     CopyLast,
     Pick(PathBuf),
     ShowRecordings,
-    Stop,
-    Replies,
-    HandsFree,
-    Session(String),
     Hold(&'static str),
     Wireless,
     OpenSettings,
@@ -66,14 +61,8 @@ impl Item {
     }
 }
 
-fn short(text: &str, most: usize) -> String {
-    if text.chars().count() > most { text.chars().take(most).chain(['…']).collect() } else { text.into() }
-}
-
 impl App {
     pub fn menu(&self) -> Vec<Row> {
-        let session = settings::get("session");
-        let threads = agent::threads();
         let hold = settings::get("hold");
         let desktop = system::key_from_desktop();
         let key = desktop.clone().unwrap_or_else(|| pretty(&hold));
@@ -89,19 +78,6 @@ impl App {
             Row::More("Recent dictations".into(), self.recent()),
             Row::Line,
         ]);
-        if !threads.is_empty() {
-            let known = threads.iter().find(|thread| thread.id == session);
-            let title = known.map_or("Choose a session".into(), |thread| format!("Session: {}", short(&thread.title, 32)));
-            let list = threads
-                .iter()
-                .map(|thread| item(short(&thread.title, 60), Do::Session(thread.id.clone())).marked(thread.id == session).row());
-            rows.push(Row::More(title, list.collect()));
-            let chosen = !session.is_empty();
-            rows.push(item("Speak its replies", Do::Replies).letter('M').marked(self.enabled.get()).enabled(chosen).row());
-            rows.push(item("Talk to it hands-free", Do::HandsFree).marked(self.hands().is_some()).enabled(chosen).row());
-            rows.push(item("Stop speaking", Do::Stop).letter('S').enabled(self.speech.borrow().is_some()).row());
-            rows.push(Row::Line);
-        }
         if desktop.is_none() {
             let keys = system::HOLD_KEYS.iter().map(|key| item(pretty(key), Do::Hold(key)).marked(*key == hold).row());
             rows.push(Row::More("Key to hold".into(), keys.collect()));
@@ -136,10 +112,6 @@ impl App {
             Do::CopyLast => self.copy(&self.last_dictation.borrow().clone()),
             Do::Pick(path) => self.pick(path),
             Do::ShowRecordings => system::open(recording::folder()),
-            Do::Stop => self.stop(),
-            Do::Replies => self.change(),
-            Do::HandsFree => self.toggle_listening(),
-            Do::Session(thread) => self.listen_to(&thread),
             Do::Hold(key) => settings::set("hold", key),
             Do::Wireless => settings::turn("wireless-microphone", !wireless()),
             Do::OpenSettings => system::open(&settings::file()),
@@ -150,14 +122,6 @@ impl App {
                 }
             }
             Do::Quit => system::quit(),
-        }
-    }
-
-    pub fn shortcut(&self, letter: char) {
-        match letter {
-            'S' => self.stop(),
-            'M' => self.change(),
-            _ => self.toggle_dictation(),
         }
     }
 }

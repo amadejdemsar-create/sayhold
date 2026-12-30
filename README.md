@@ -1,12 +1,12 @@
 # Sayhold
 
-Talk to a coding agent in [T3 Code](https://github.com/pingdotgg/t3code) and hear its answer while your hands and eyes are elsewhere. Choose the session you want to talk to from the menu bar on a Mac or the tray on Windows and Linux.
+Hold a key, speak and let go. Your words land in the text field you are in, on a Mac, Windows or Linux.
 
-Dictation comes with it. Hold a key, speak and let go, and your words are pasted into the field you are in.
+It sits in the menu bar or tray and does nothing else. Speech is recognised on your own computer, or by Soniox if you add a key.
 
 | System | Status |
 | --- | --- |
-| macOS 13+, Apple silicon | I use its private predecessor daily. This version passed its tests on an M1 Max. It uses 19 MB of memory at rest. |
+| macOS 13+, Apple silicon | I use its private predecessor daily. This version passed its tests on an M1 Max. |
 | Intel Mac | Builds. Nobody has run it yet. |
 | Windows 10/11 x64 | **Experimental.** Nobody has used it on a real Windows computer yet. |
 | Linux with X11 | **Experimental.** Nobody has used it on a real Linux desktop yet. |
@@ -14,7 +14,7 @@ Dictation comes with it. Hold a key, speak and let go, and your words are pasted
 
 [What was tried and what was not](#what-was-tried) says it in detail.
 
-If you only want dictation, take [Handy](https://github.com/cjpais/Handy). It’s more mature and ready to install.
+[Handy](https://github.com/cjpais/Handy) does the same job, is more mature, comes ready to install and lets you choose among speech models. Take Sayhold if you want what it does [when something goes wrong](#where-your-words-go): it keeps your recording, goes back to the window you started in and tells you when a paste did not arrive.
 
 ## Install
 
@@ -73,31 +73,25 @@ An X11 session has none of these limits.
 
 ## Set up speech
 
-Soniox is a paid cloud service for speech that needs no big download, while local speech is free and works offline. On a MacBook Pro M1 Max, a four second sentence appears 0.3 to 0.5 seconds after you release the key with Soniox and 0.8 seconds with Whisper on the Mac itself. Without a graphics card local speech is much slower: about 9 seconds in a Linux virtual machine.
+Soniox is a paid cloud service that needs no big download, while local speech is free and works offline. On a MacBook Pro M1 Max, a four second sentence appears 0.3 to 0.5 seconds after you release the key with Soniox and 0.8 seconds with Whisper on the Mac itself. Without a graphics card local speech is much slower: about 9 seconds in a Linux virtual machine.
 
-**Soniox.** Get your [API key](https://console.soniox.com) and enter it through **Settings…** in the menu. Your speech and the text of the replies it reads aloud go to Soniox. You pay Soniox directly. In hands-free mode, Sayhold detects speech locally and sends audio only when someone speaks.
+**Soniox.** Get your [API key](https://console.soniox.com) and enter it through **Settings…** in the menu. Your speech goes to Soniox while you hold the key. You pay Soniox directly.
 
-**On your computer.** Choose **Get local speech** in the menu. Sayhold reuses T3 Code’s models if available. Otherwise it downloads up to 1.3 GB once and verifies the checksums. Whisper large-v3-turbo transcribes your speech and Supertonic reads replies. Your audio stays on your computer. In hands-free mode, your words still go to your agent, as anything you type to it does.
+**On your computer.** Choose **Get local speech** in the menu. Sayhold downloads Whisper large-v3-turbo once, up to 910 MB, and verifies the checksums. Your audio stays on your computer. It recognises the language by itself.
 
 If you set up both, local speech takes over when Soniox fails.
 
-Hands-free needs a small speech detector that comes with local speech. Otherwise Sayhold downloads it the first time you turn on hands-free (4 MB on a Mac, 20 to 24 MB elsewhere).
-
-Sayhold has no account, telemetry or server of its own. It only reads T3 Code’s database. Hands-free messages go through `t3 thread send`.
+Sayhold has no account, telemetry or server of its own.
 
 ## Use Sayhold
 
 | What you do | What happens |
 | --- | --- |
-| Hold Fn on Mac, Ctrl+Win on Windows, Ctrl+Super on Linux with X11 or Super+Z with Wayland. **Key to hold** in the menu has other keys, except on Wayland. | Speak, then release to paste. Sayhold never sends a dictation as a message. |
+| Hold Fn on Mac, Ctrl+Win on Windows, Ctrl+Super on Linux with X11 or Super+Z with Wayland. **Key to hold** in the menu has other keys, except on Wayland. | Speak, then release to paste. |
 | Press Escape (not on Wayland). | Cancels dictation. |
-| Choose a T3 Code session in the menu. | You hear its finished replies, skipping code and tables. |
-| Turn on hands-free and speak. | When you stop speaking, Sayhold sends your words to the chosen session. |
-| Speak during a reply or say “stop”. | The voice stops. On Linux use headphones: Sayhold does not remove the echo of its own voice there. |
-| Say “stop listening”. | Hands-free ends. It also ends after ten minutes without a sentence, on sleep or on lock. |
 | Open **Recent dictations**. | Find a recording and transcribe it again. |
 
-Hold Ctrl+Option on Mac or Ctrl+Alt+Shift on Windows and Linux and press **S** to stop speaking, **M** to toggle spoken replies or **D** to start or finish dictation.
+To dictate without holding a key, press Ctrl+Option+D on Mac or Ctrl+Alt+Shift+D on Windows and Linux. Press it again to finish. A dictation ends by itself after ten minutes.
 
 ## Where your words go
 
@@ -107,7 +101,7 @@ If a window jumps in front while you speak, Sayhold returns to yours before past
 
 ## Settings
 
-Choose **Settings…** to open `~/.sayhold/settings.txt`. Set your languages, frequently misheard names, API key, voice and any combination of modifier keys for dictation (on Wayland your desktop sets the keys).
+Choose **Settings…** to open `~/.sayhold/settings.txt`. Set your languages, frequently misheard names, API key and any combination of modifier keys for dictation (on Wayland your desktop sets the keys).
 
 ## What was tried
 
@@ -118,13 +112,8 @@ Tests from December 2026. The spoken words came from a recording.
 | Hold the key, dictate, paste | Yes | Yes, into Notepad | Yes, on X11 with openbox and on Wayland with GNOME 48 |
 | The small sign that shows what it hears | Yes | Yes | Yes |
 | The menu | Yes | Yes | A script opened and clicked it, no panel has shown it yet |
-| Replies aloud | Yes | Yes | Yes |
-| Hands-free, from your voice to the text | Yes | No | Yes |
-| Sending that text to a T3 Code session | Yes | No | No |
 | Speech on the computer itself | Yes | No | Yes, on the processor only: 9 seconds for a 4 second sentence |
 | A real microphone | Its own one records | No | No |
-| Reading the sessions of T3 Code | Yes | No | No |
-| No echo of its own voice | Only in the predecessor | No | Not built |
 | Building on the system itself | Yes | No, built on a Mac | Yes, on Debian 13 for ARM |
 
 Not tried at all: a wireless headset, the x64 version for Linux beyond building it, KDE Plasma, Sway and other Wayland desktops, graphics cards on Windows and Linux, several screens with different scaling on Linux.
@@ -137,11 +126,9 @@ Shared Rust code lives in `src/`. `src/mac/`, `src/windows/` and `src/linux/` do
 
 ```sh
 cargo test
-cargo run --features checks -- --check
+cargo run --features checks -- --check-menu
 ```
 
-## Compatibility and licence
+## Licence
 
-Sayhold is unofficial and unaffiliated with T3 Code or Soniox. It was checked with T3 Code 0.1.x in December 2026. T3 Code database changes can interrupt spoken replies until Sayhold is updated.
-
-MIT licence. See [third-party notices](THIRD-PARTY.md).
+MIT. Sayhold is not affiliated with Soniox. See [third-party notices](THIRD-PARTY.md).

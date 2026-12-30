@@ -42,12 +42,10 @@ fn fresh() -> String {
     format!(
         "# {NAME} settings. A change counts as soon as you save this file.
 
-# Your key from https://console.soniox.com. Without one, speech is recognised and made on this computer.
+# Your key from https://console.soniox.com. Without one, speech is recognised on this computer.
 soniox-key =
 # Write eu for a key from a European project.
 soniox-region =
-# Who reads replies aloud.
-soniox-voice = Nina
 
 # The languages you speak, most used first, as two letters each: en, de, sl
 languages = en
@@ -56,18 +54,14 @@ words =
 
 # Hold this to dictate: {}
 hold = {}
-# Together with S (stop speaking), M (speak replies) or D (dictate). Leave empty for no shortcuts.
-shortcuts = {}
+# Together with D this starts and finishes a dictation without holding anything. Leave empty for no shortcut.
+shortcut = {}
 # yes listens through a wireless headset, although it needs a moment to connect. no takes the built-in microphone then.
 wireless-microphone = no
-
-# The T3 Code session that is read aloud. Choose it in the menu.
-session =
-speak-replies = no
 ",
         system::HOLD_KEYS.join(", "),
         system::HOLD_KEYS[0],
-        system::SHORTCUTS
+        system::SHORTCUT
     )
 }
 
@@ -179,7 +173,7 @@ mod tests {
 
     #[test]
     fn a_new_file_names_every_setting() {
-        for name in ["soniox-key", "languages", "words", "hold", "shortcuts", "session", "speak-replies"] {
+        for name in ["soniox-key", "languages", "words", "hold", "shortcut", "wireless-microphone"] {
             assert!(find(&fresh(), name).is_some(), "{name}");
         }
     }

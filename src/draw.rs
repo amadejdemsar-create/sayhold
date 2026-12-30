@@ -121,27 +121,11 @@ impl Canvas {
         self.stroke(&[(x + 7.0, y + 10.6), (x + 7.0, y + 10.61)], 1.5, mark);
     }
 
-    pub fn speaker(&mut self, x: f32, y: f32, color: Color) {
-        self.rect([x + 1.0, y + 5.0, 3.5, 4.0], 0.6, color);
-        for step in 0..8 {
-            let step = step as f32 * 0.5;
-            self.stroke(&[(x + 3.5 + step, y + 5.6 - step * 0.8), (x + 3.5 + step, y + 8.4 + step * 0.8)], 0.8, color);
-        }
-        for (wide, high) in [(1.6, 1.8), (3.6, 3.6)] {
-            let wave: Vec<_> = (-6..=6)
-                .map(|step| (step as f32 * 9.0).to_radians().sin_cos())
-                .map(|(sine, cosine)| (x + 7.6 + wide * cosine, y + 7.0 + (high + 0.6) * sine))
-                .collect();
-            self.stroke(&wave, 1.2, color);
-        }
-    }
-
     /// The symbol beside the clock, on a canvas of 16 by 16.
     pub fn sign(&mut self, sign: Sign, color: Color, other: Color) {
         match sign {
             Sign::Ready => self.microphone(1.0, 1.0, color, false),
             Sign::Hearing => self.microphone(1.0, 1.0, color, true),
-            Sign::Speaking => self.speaker(1.0, 1.0, color),
             Sign::Problem => self.warning(1.0, 1.0, color, other),
         }
     }

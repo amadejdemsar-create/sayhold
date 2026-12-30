@@ -34,9 +34,9 @@ use objc2_service_management::{SMAppService, SMAppServiceStatus};
 #[cfg(feature = "checks")]
 pub use self::checks::*;
 pub use self::{
-    audio::{Device, Ear, Player, Talk},
+    audio::{Device, Ear},
     hud::Pill,
-    keys::{install_shortcuts, watch_keys},
+    keys::{install_shortcut, watch_keys},
     paste::{Offer, Window, copy, press_paste, touched},
 };
 use crate::{
@@ -46,7 +46,7 @@ use crate::{
 
 /// The first one is the default. Fn exists only on Apple's own keyboards.
 pub const HOLD_KEYS: [&str; 4] = ["fn", "right-command", "right-option", "ctrl+option"];
-pub const SHORTCUTS: &str = "ctrl+option";
+pub const SHORTCUT: &str = "ctrl+option";
 pub const PASTE: &str = "⌘V";
 pub const ALLOW_PASTE: &str = "Copied. Allow Accessibility to paste";
 pub const ALLOW_MICROPHONE: &str = "Allow microphone in System Settings";
@@ -149,12 +149,6 @@ define_class!(
                 app.choose(what);
             }
         }
-        #[unsafe(method(away:))]
-        fn away(&self, _: Option<&AnyObject>) {
-            if let Some(app) = app() {
-                app.end_session();
-            }
-        }
         #[unsafe(method(appChanged:))]
         fn app_changed(&self, _: Option<&AnyObject>) {
             if let Some(app) = app() {
@@ -212,7 +206,7 @@ impl Delegate {
                     if item.marked {
                         line.setState(NSControlStateValueOn);
                     }
-                    if let Some(letter) = item.letter.filter(|_| crate::settings::get("shortcuts") == SHORTCUTS) {
+                    if let Some(letter) = item.letter.filter(|_| crate::settings::get("shortcut") == SHORTCUT) {
                         line.setKeyEquivalent(&NSString::from_str(&letter.to_lowercase().to_string()));
                         line.setKeyEquivalentModifierMask(NSEventModifierFlags::Control | NSEventModifierFlags::Option);
                     }
@@ -266,7 +260,6 @@ impl Tray {
         let name = match sign {
             Sign::Ready => "mic",
             Sign::Hearing => "mic.fill",
-            Sign::Speaking => "speaker.wave.2.fill",
             Sign::Problem => "exclamationmark.triangle",
         };
         let words = NSString::from_str(words);
