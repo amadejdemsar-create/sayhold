@@ -1,11 +1,6 @@
-//! The held key and the shortcuts on X11. On Wayland the portal has them.
+//! The held key and the shortcut on X11. On Wayland the portal has them.
 
-use std::{
-    cell::RefCell,
-    sync::{LazyLock, Mutex},
-    thread,
-    time::Instant,
-};
+use std::{cell::RefCell, sync::LazyLock, thread, time::Instant};
 
 use x11rb::{connection::Connection, protocol::xproto::*};
 
@@ -115,28 +110,23 @@ pub fn press_paste(x: &X) {
     x.press(&keys);
 }
 
-static LETTERS: Mutex<Vec<(u8, char)>> = Mutex::new(Vec::new());
-
-pub fn shortcut(code: u8) {
-    let letter = LETTERS.lock().unwrap().iter().find(|(known, _)| *known == code).map(|(_, letter)| *letter);
-    if let Some(letter) = letter {
-        on_main(move || {
-            if let Some(app) = app() {
-                app.shortcut(letter);
-            }
-        });
-    }
+/// The only key that is ever asked for by itself.
+pub fn shortcut() {
+    on_main(|| {
+        if let Some(app) = app() {
+            app.toggle_dictation();
+        }
+    });
 }
 
-/// These keys together with S, M and D, in place of the ones before. False when another app has any of them.
-pub fn install_shortcuts(chord: Option<&Chord>) -> bool {
+/// These keys together with D, in place of the ones before. False when another app has them.
+pub fn install_shortcut(chord: Option<&Chord>) -> bool {
     thread_local!(static HELD: RefCell<Vec<(u8, ModMask)>> = const { RefCell::new(Vec::new()) });
     let Some(x) = open_desktop() else { return wayland() };
     let root = x.screen.root;
     for (code, with) in HELD.take() {
         let _ = x.connection.ungrab_key(code, root, with);
     }
-    LETTERS.lock().unwrap().clear();
     let Some(chord) = chord else { return false };
     let kinds = [
         (LEFT_CTRL | RIGHT_CTRL, ModMask::CONTROL),
@@ -146,16 +136,14 @@ pub fn install_shortcuts(chord: Option<&Chord>) -> bool {
     ];
     let with = kinds.iter().filter(|(keys, _)| chord.0.iter().any(|part| part & keys != 0));
     let with = with.fold(ModMask::from(0u16), |all, (_, kind)| all | *kind);
-    let grab = |letter: char| {
-        let code = code(letter.to_ascii_lowercase() as Keysym)?;
-        LETTERS.lock().unwrap().push((code, letter));
-        // Caps Lock and Num Lock count as modifiers too.
-        for lock in [ModMask::from(0u16), ModMask::LOCK, ModMask::M2, ModMask::LOCK | ModMask::M2] {
-            let ask = x.connection.grab_key(false, root, with | lock, code, GrabMode::ASYNC, GrabMode::ASYNC);
-            ask.ok()?.check().ok()?;
+    let Some(code) = code('d' as Keysym) else { return false };
+    // Caps Lock and Num Lock count as modifiers too.
+    [ModMask::from(0u16), ModMask::LOCK, ModMask::M2, ModMask::LOCK | ModMask::M2].into_iter().all(|lock| {
+        let ask = x.connection.grab_key(false, root, with | lock, code, GrabMode::ASYNC, GrabMode::ASYNC);
+        let good = ask.is_ok_and(|answer| answer.check().is_ok());
+        if good {
             HELD.with_borrow_mut(|held| held.push((code, with | lock)));
         }
-        Some(())
-    };
-    ['S', 'M', 'D'].map(|letter| grab(letter).is_some()) == [true; 3]
+        good
+    })
 }

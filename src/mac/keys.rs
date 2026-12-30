@@ -1,4 +1,4 @@
-//! Sees the held key through AppKit, and the shortcuts through Carbon.
+//! Sees the held key through AppKit, and the shortcut through Carbon.
 
 use std::{
     cell::RefCell,
@@ -121,35 +121,31 @@ extern "C" fn pressed(_: Reference, event: Reference, _: Reference) -> i32 {
     if status != 0 || key.signature != OURS {
         return NOT_HANDLED;
     }
-    if let (Some(app), Some(letter)) = (app(), char::from_u32(key.id)) {
-        app.shortcut(letter);
+    if let Some(app) = app() {
+        app.toggle_dictation();
     }
     0
 }
 
-/// These keys together with S, M and D, in place of the ones before. False when macOS refused any of them.
-pub fn install_shortcuts(chord: Option<&Chord>) -> bool {
-    thread_local!(static HELD: RefCell<Option<Vec<Reference>>> = const { RefCell::new(None) });
+/// These keys together with D, in place of the ones before. False when macOS refused them.
+pub fn install_shortcut(chord: Option<&Chord>) -> bool {
+    thread_local!(static HELD: RefCell<Option<Reference>> = const { RefCell::new(None) });
     let kind = EventKind { class: code(b"keyb"), kind: 5 };
     // SAFETY: called on the main thread. The handler is a plain function, and each reference is released once.
     HELD.with_borrow_mut(|held| unsafe {
         let target = GetApplicationEventTarget();
         match held {
-            Some(old) => old.drain(..).for_each(|key| _ = UnregisterEventHotKey(key)),
+            Some(old) if !old.is_null() => _ = UnregisterEventHotKey(*old),
+            Some(_) => {}
             None if InstallEventHandler(target, pressed, 1, &kind, null_mut(), null_mut()) != 0 => return false,
             None => {}
         }
-        let held = held.insert(Vec::new());
+        let held = held.insert(null_mut());
         let Some(chord) = chord else { return false };
         let carbon = [(LEFT_META | RIGHT_META, 0x100), (LEFT_SHIFT | RIGHT_SHIFT, 0x200)];
         let carbon = carbon.into_iter().chain([(LEFT_ALT | RIGHT_ALT, 0x800), (LEFT_CTRL | RIGHT_CTRL, 0x1000)]);
         let modifiers = carbon.filter(|(keys, _)| chord.0.iter().any(|part| part & keys != 0)).fold(0, |all, (_, bit)| all | bit);
-        for (key, letter) in [(1, 'S'), (46, 'M'), (2, 'D')] {
-            let (mut reference, id) = (null_mut(), HotKey { signature: OURS, id: letter as u32 });
-            if RegisterEventHotKey(key, modifiers, id, target, 0, &mut reference) == 0 {
-                held.push(reference);
-            }
-        }
-        held.len() == 3
+        const D: u32 = 2; // Where the key is, not what it says.
+        RegisterEventHotKey(D, modifiers, HotKey { signature: OURS, id: 1 }, target, 0, held) == 0
     })
 }

@@ -1,23 +1,21 @@
-//! Soniox for both directions. Every error is a plain sentence, and the caller falls back to the local models.
+//! Speech to text by Soniox. Every error is a plain sentence, and the caller falls back to the local model.
 
 use std::{
     io,
     net::{TcpStream, ToSocketAddrs},
     sync::{
         LazyLock,
-        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     thread,
     time::{Duration, Instant},
 };
 
-use base64::{Engine, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
 use tungstenite::{Error, Message, WebSocket, client::IntoClientRequest, http::HeaderValue, stream::MaybeTlsStream};
 
 use crate::{
-    recording::{bytes_of, pcm_of},
+    recording::bytes_of,
     settings::{get, list},
 };
 
@@ -242,97 +240,4 @@ fn api(method: &str, path: &str, body: Option<(&str, &[u8])>) -> Result<Value, S
         200..300 => answer.body_mut().read_json().map_err(|_| "Soniox sent something unreadable".into()),
         _ => Err(format!("Soniox answered {status}")),
     }
-}
-
-/// Why speech stopped, and the first line that was not fully spoken.
-#[derive(Debug)]
-pub struct Broken {
-    pub line: usize,
-    pub reason: String,
-}
-
-#[derive(Default)]
-struct Voice {
-    pcm: Vec<u8>,
-    any: bool,
-    ended: bool,
-}
-
-/// Requests three lines at a time and hands audio over in order, in pieces of at least half a second.
-/// `save` receives 44.1 kHz mono samples.
-pub fn synthesize(lines: &[String], language: &str, cancel: &AtomicBool, mut save: impl FnMut(Vec<i16>)) -> Result<(), Broken> {
-    let mut line = 0;
-    speak(lines, language, cancel, &mut save, &mut line).map_err(|reason| Broken { line, reason })
-}
-
-fn speak(
-    lines: &[String],
-    language: &str,
-    cancel: &AtomicBool,
-    save: &mut dyn FnMut(Vec<i16>),
-    current: &mut usize,
-) -> Result<(), String> {
-    const PIECE: usize = 44100; // Bytes, half a second.
-    let mut link = open("tts-rt", "tts-websocket")?;
-    link.tcp.set_read_timeout(Some(Duration::from_millis(200))).map_err(|e| e.to_string())?;
-    let voice = get("soniox-voice");
-    let mut streams: Vec<Voice> = Vec::new();
-    let start = |link: &mut Link, streams: &mut Vec<Voice>| -> Result<(), String> {
-        let Some(line) = lines.get(streams.len()) else { return Ok(()) };
-        let id = streams.len().to_string();
-        streams.push(Voice::default());
-        let config = json!({
-            "stream_id": id, "model": "tts-rt-v2", "language": language, "voice": voice,
-            "audio_format": "pcm_s16le", "sample_rate": 44100,
-        });
-        link.send(Message::text(config.to_string()))?;
-        link.send(Message::text(json!({"stream_id": id, "text": line, "text_end": true}).to_string()))
-    };
-    for _ in 0..3 {
-        start(&mut link, &mut streams)?;
-    }
-    let mut heard = Instant::now();
-    while *current < lines.len() {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("Cancelled".into());
-        }
-        let Some(message) = link.read()? else {
-            if heard.elapsed() > Duration::from_secs(12) {
-                return Err("Soniox timed out".into());
-            }
-            continue;
-        };
-        heard = Instant::now();
-        let number = match &message["stream_id"] {
-            Value::String(id) => id.parse().ok(),
-            id => id.as_u64().map(|n| n as usize),
-        };
-        let Some(stream) = number.and_then(|n: usize| streams.get_mut(n)) else { continue };
-        if let Some(audio) = message["audio"].as_str().filter(|a| !a.is_empty()) {
-            BASE64_STANDARD.decode_vec(audio, &mut stream.pcm).map_err(|_| "Soniox sent something unreadable")?;
-            stream.any = true;
-        }
-        let ended = message["terminated"] == true;
-        stream.ended |= ended;
-        while let Some(stream) = streams.get_mut(*current) {
-            let ready = if stream.ended || stream.pcm.len() >= PIECE { stream.pcm.len() & !1 } else { 0 };
-            if ready > 0 {
-                let rest = stream.pcm.split_off(ready);
-                let piece = std::mem::replace(&mut stream.pcm, rest);
-                save(pcm_of(&piece));
-            }
-            if !stream.ended {
-                break;
-            }
-            if !stream.any {
-                return Err("Empty audio".into());
-            }
-            *current += 1;
-        }
-        if ended {
-            start(&mut link, &mut streams)?;
-        }
-    }
-    let _ = link.socket.close(None);
-    Ok(())
 }

@@ -134,14 +134,11 @@ pub fn press_paste() {
     press(&keys);
 }
 
-/// These keys together with S, M and D, in place of the ones before. False when another app has any of them.
-pub fn install_shortcuts(chord: Option<&Chord>) -> bool {
-    let letters = ['S', 'M', 'D'];
-    // SAFETY: the shortcuts belong to our window on this thread. Letting go of one that is not held does nothing.
+/// These keys together with D, in place of the ones before. False when another app has them.
+pub fn install_shortcut(chord: Option<&Chord>) -> bool {
+    // SAFETY: the shortcut belongs to our window on this thread. Letting go of one that is not held does nothing.
     unsafe {
-        for letter in letters {
-            let _ = UnregisterHotKey(window(), letter as i32);
-        }
+        let _ = UnregisterHotKey(window(), 1);
         let Some(chord) = chord else { return false };
         let kinds = [
             (LEFT_CTRL | RIGHT_CTRL, MOD_CONTROL),
@@ -151,6 +148,6 @@ pub fn install_shortcuts(chord: Option<&Chord>) -> bool {
         ];
         let held = kinds.iter().filter(|(keys, _)| chord.0.iter().any(|part| part & keys != 0));
         let held = held.fold(MOD_NOREPEAT, |all, (_, kind)| all | *kind);
-        letters.map(|letter| RegisterHotKey(window(), letter as i32, held, letter as u32).is_ok()) == [true; 3]
+        RegisterHotKey(window(), 1, held, 'D' as u32).is_ok()
     }
 }

@@ -105,7 +105,7 @@ fn see(x: &'static X, event: Event) {
             }
         }
         Event::XinputRawButtonPress(_) => TOUCHED.store(now(), Relaxed),
-        Event::KeyPress(event) => keys::shortcut(event.detail),
+        Event::KeyPress(_) => keys::shortcut(),
         Event::SelectionRequest(event) => paste::hand_over(x, &event),
         Event::SelectionClear(_) => paste::lost(x),
         Event::SelectionNotify(event) => paste::arrived(event.property != 0),

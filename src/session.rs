@@ -1,4 +1,4 @@
-//! One dictation, one hands-free conversation or one recovered recording.
+//! One dictation or one recovered recording.
 
 use std::{
     cell::{Cell, RefCell},
@@ -14,7 +14,7 @@ use std::{
 
 use crate::{
     app::{self, app},
-    audio::{Mic, Sink, Talk},
+    audio::{Mic, Sink},
     listen::{self, Feed, Job},
     recording::Recording,
     system::{Window, on_main},
@@ -28,13 +28,11 @@ pub struct Session {
     pub active: Cell<bool>,
     /// When the key went down.
     pub began: Instant,
-    pub expiry: Cell<Instant>,
     pub recording: Option<Arc<Recording>>,
     /// The window that had the keyboard when the dictation started. The text goes back there.
     pub origin: Option<Window>,
     pub recovers: Option<PathBuf>,
-    mic: RefCell<Option<Mic>>,   // A dictation.
-    talk: RefCell<Option<Talk>>, // Hands-free.
+    mic: RefCell<Option<Mic>>,
     feed: Sender<Feed>,
     cancel: Arc<AtomicBool>,
 }
@@ -52,12 +50,10 @@ impl Session {
             state: Cell::new(state),
             active: Cell::new(false),
             began: Instant::now(),
-            expiry: Cell::new(Instant::now() + LIMIT),
             origin: None,
             recording,
             recovers,
             mic: RefCell::default(),
-            talk: RefCell::default(),
             feed,
             cancel,
         })
@@ -70,20 +66,12 @@ impl Session {
         this
     }
 
-    pub fn hands_free() -> Rc<Self> {
-        Self::new(Job::HandsFree, "Loading")
-    }
-
     pub fn recovery(path: PathBuf) -> Rc<Self> {
         Self::new(Job::Recover(path), "Transcribing")
     }
 
-    pub fn extend(&self) {
-        self.expiry.set(Instant::now() + LIMIT);
-    }
-
     pub fn expired(&self) -> bool {
-        Instant::now() >= self.expiry.get()
+        self.began.elapsed() >= LIMIT
     }
 
     pub fn send(&self, feed: Feed) {
@@ -119,49 +107,10 @@ impl Session {
         self.mic.borrow().as_ref().map_or(String::new(), |mic| mic.name.clone())
     }
 
-    pub fn start_talk(&self) -> Result<(), String> {
-        *self.talk.borrow_mut() = Some(Talk::open(self.sink())?);
-        self.active.set(true);
-        Ok(())
-    }
-
-    /// True while hands-free should listen but its engine has stopped, for example after a device was unplugged.
-    pub fn lost(&self) -> bool {
-        self.active.get() && self.talk.borrow().as_ref().is_some_and(|talk| !talk.running())
-    }
-
-    pub fn playing(&self) -> bool {
-        self.talk.borrow().as_ref().is_some_and(|talk| talk.player.playing())
-    }
-
-    /// Plays a piece of a reply through the microphone's own engine, so its echo can be cancelled.
-    pub fn play(&self, pcm: &[i16], text: &str, done: impl Fn() + Send + Sync + 'static) -> Result<(), String> {
-        let talk = self.talk.borrow();
-        let player = &talk.as_ref().ok_or("No audio output")?.player;
-        if !player.playing() {
-            self.send(Feed::Echo(text.to_owned()));
-        }
-        player.play(pcm, done)
-    }
-
-    pub fn quiet(&self) {
-        self.send(Feed::Quiet);
-    }
-
-    pub fn interrupt(&self) {
-        if let Some(talk) = self.talk.borrow().as_ref()
-            && talk.player.playing()
-        {
-            talk.player.clear();
-            self.quiet();
-        }
-    }
-
     /// Stops the microphone but keeps the listener, so it can still return the text.
     pub fn stop_mic(&self) {
         self.active.set(false);
         self.mic.take();
-        self.talk.take();
     }
 
     pub fn finish(&self) {
@@ -172,7 +121,6 @@ impl Session {
 
     pub fn close(&self) {
         self.cancel.store(true, Ordering::Relaxed);
-        self.interrupt();
         self.stop_mic();
     }
 }

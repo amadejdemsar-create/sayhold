@@ -25,13 +25,13 @@ use std::{
 };
 
 use ksni::blocking::{Handle, TrayMethods};
-use zbus::{Connection, MatchRule, MessageStream, block_on, message};
+use zbus::{Connection, block_on};
 
 #[cfg(feature = "checks")]
 pub use self::checks::*;
 pub use self::{
-    audio::{Device, Ear, Player, Talk},
-    keys::{install_shortcuts, watch_keys},
+    audio::{Device, Ear},
+    keys::{install_shortcut, watch_keys},
     paste::{Offer, Window, copy, may_paste, press_paste, touched},
     surface::{Surface, line_of_text, movement, width_of_text},
 };
@@ -45,7 +45,7 @@ use crate::{
 
 /// The first one is the default. On Wayland the desktop asks for a key instead.
 pub const HOLD_KEYS: [&str; 3] = ["ctrl+super", "right-ctrl", "ctrl+shift"];
-pub const SHORTCUTS: &str = "ctrl+alt+shift";
+pub const SHORTCUT: &str = "ctrl+alt+shift";
 pub const PASTE: &str = "Ctrl+V";
 pub const ALLOW_PASTE: &str = "Copied. Allow input control to paste";
 pub const ALLOW_MICROPHONE: &str = "Allow the microphone in your settings";
@@ -157,8 +157,6 @@ pub fn run(launch: fn()) {
     let work = WORK.1.lock().unwrap().take().expect("one main loop");
     x11::begin();
     launch();
-    thread::spawn(|| away(false));
-    thread::spawn(|| away(true));
     while !OVER.get() {
         turn(&work, Instant::now() + Duration::from_secs(60));
     }
@@ -182,31 +180,6 @@ pub fn quit() {
         app.quitting();
     }
     OVER.set(true);
-}
-
-/// Ends hands-free when the screen is locked or the computer goes to sleep.
-fn away(sleep: bool) {
-    use futures_util::StreamExt;
-    let watch = async {
-        let (bus, member) = if sleep {
-            (Connection::system().await?, "PrepareForSleep")
-        } else {
-            (Connection::session().await?, "ActiveChanged")
-        };
-        let rule = MatchRule::builder().msg_type(message::Type::Signal).member(member).build()?;
-        let mut signals = MessageStream::for_match_rule(rule, &bus, None).await?;
-        while let Some(signal) = signals.next().await {
-            if signal?.body().deserialize::<bool>().unwrap_or(false) {
-                on_main(|| {
-                    if let Some(app) = app() {
-                        app.end_session();
-                    }
-                });
-            }
-        }
-        zbus::Result::Ok(())
-    };
-    let _ = block_on(watch);
 }
 
 // ---- Beside the clock
